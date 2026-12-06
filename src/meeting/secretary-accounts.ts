@@ -61,6 +61,8 @@ export class SecretaryAccounts {
     private readonly profile: string;
     private readonly clock: SecretaryClock;
     private sign_in_token = 0;
+    /** The page the user signs in on, while it is open. */
+    private sign_in_page_id: string | undefined = undefined;
     /** The sign-in under way, settled once it succeeds, fails or is dismissed. */
     running: Promise<void> = Promise.resolve();
 
@@ -95,6 +97,7 @@ export class SecretaryAccounts {
                 };
             }
             this.host.save_settings_soon();
+            await this.name_unnamed_google();
         } catch (err: unknown) {
             if (!(err instanceof RollRookError)) {
                 throw err;
@@ -137,9 +140,25 @@ export class SecretaryAccounts {
         this.host.changed();
     }
 
-    /** Bring the browser the user signs in with to the front. */
+    /** Bring the sign-in page to the front, opening it again when the user closed it. */
     async show_sign_in(): Promise<void> {
-        await this.browser.bring_forward(this.profile);
+        const sign_in = this.sign_in;
+        if (sign_in === undefined || sign_in.stage !== "waiting") {
+            await this.browser.bring_forward(this.profile);
+            return;
+        }
+        if (this.sign_in_page_id !== undefined) {
+            try {
+                await this.browser.focus(this.sign_in_page_id);
+                return;
+            } catch (err: unknown) {
+                if (!(err instanceof RollRookError)) {
+                    throw err;
+                }
+            }
+        }
+        await this.host.launch_browser();
+        this.sign_in_page_id = await this.browser.open(SecretaryServices.MAP_SIGN_IN_URLS[sign_in.service], { profile: this.profile, is_background: false });
     }
 
     /**
@@ -235,16 +254,21 @@ export class SecretaryAccounts {
         let page_id: string | undefined = undefined;
         try {
             await this.host.launch_browser();
-            page_id = await this.browser.open(MeetingRunner.BLANK_URL, { profile: this.profile, is_background: true });
             const rule = new SecretarySwitch(previous);
-            if (previous !== undefined) {
+            const sign_in_url = SecretaryServices.MAP_SIGN_IN_URLS[service];
+            if (previous === undefined) {
+                page_id = await this.browser.open(sign_in_url, { profile: this.profile, is_background: false });
+                this.sign_in_page_id = page_id;
+            } else {
                 this.stage(token, { stage: "signing_out" });
+                page_id = await this.browser.open(MeetingRunner.BLANK_URL, { profile: this.profile, is_background: true });
+                this.sign_in_page_id = page_id;
                 if (await this.sign_out_session(service, page_id)) {
                     rule.observe("signedOut");
                 }
+                await this.browser.navigate(page_id, sign_in_url);
+                await this.browser.focus(page_id);
             }
-            await this.browser.navigate(page_id, SecretaryServices.MAP_SIGN_IN_URLS[service]);
-            await this.browser.focus(page_id);
             if (!this.stage(token, { stage: "waiting" })) {
                 return;
             }
@@ -275,7 +299,7 @@ export class SecretaryAccounts {
                 this.host.settings().map_accounts[service] = { name: identity.name, email: identity.email, state: "signedIn", checked_at: new Date(this.clock.now()) };
                 await this.host.write_settings();
                 this.stage(token, { stage: "succeeded" });
-                await this.close_quietly(page_id);
+                await this.close_sign_in_page(token, page_id);
                 page_id = undefined;
                 await this.clock.pause(SecretaryAccounts.SUCCEEDED_LINGER_MS);
                 if (token === this.sign_in_token) {
@@ -290,7 +314,39 @@ export class SecretaryAccounts {
                 throw err;
             }
             this.stage(token, { stage: "failed", message: err.message });
+        } finally {
+            await this.close_sign_in_page(token, page_id);
         }
+    }
+
+    /** Close a sign-in's page: the one shown now while the sign-in is the latest, else the one it opened. */
+    private async close_sign_in_page(token: number, opened_id: string | undefined): Promise<void> {
+        let page_id = opened_id;
+        if (token === this.sign_in_token) {
+            page_id = this.sign_in_page_id ?? opened_id;
+            this.sign_in_page_id = undefined;
+        }
+        if (page_id !== undefined) {
+            await this.close_quietly(page_id);
+        }
+    }
+
+    /** Read the Google account's name and email when the browser is signed in but they are not known, and it runs. */
+    private async name_unnamed_google(): Promise<void> {
+        const account = this.host.settings().map_accounts.google;
+        if (account === undefined || account.state !== "signedIn" || account.email !== "" || this.sign_in !== undefined) {
+            return;
+        }
+        if (!(await this.browser.status(this.profile)).is_running) {
+            return;
+        }
+        const identity = await this.read_identity("google");
+        const current = this.host.settings().map_accounts.google;
+        if (identity.email === "" || current === undefined || current.state !== "signedIn") {
+            return;
+        }
+        this.host.settings().map_accounts.google = { ...current, name: identity.name, email: identity.email };
+        this.host.save_settings_soon();
     }
 
     private async read_identity(service: SecretaryService): Promise<{ name: string; email: string }> {

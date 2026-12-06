@@ -119,7 +119,8 @@ export class SignInCard {
                 second.querySelector(".step-texts")?.append(waiting);
                 const show = Dom.element("button", "show-page-button");
                 show.type = "button";
-                show.append(Dom.icon(Icons.OPEN, "button-icon"), Dom.element("span", "", "Show the Page"));
+                show.title = `Bring ${name}'s browser to the front, with the ${service} page open`;
+                show.append(Dom.icon(Icons.OPEN, "button-icon"), Dom.element("span", "", "Show Window"));
                 show.addEventListener("click", () => {
                     this.client.send({ type: "show_sign_in" }).catch((err: unknown) => console.error(err));
                 });
