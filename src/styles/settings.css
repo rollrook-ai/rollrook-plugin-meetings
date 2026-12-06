@@ -1,0 +1,467 @@
+body.settings-body {
+    position: relative;
+    min-height: 100vh;
+    padding: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background: transparent;
+}
+
+.settings-rows {
+    display: flex;
+    flex-direction: column;
+    border-top: var(--hairline);
+}
+
+.settings-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 34%) 1fr;
+    align-items: center;
+    column-gap: 16px;
+    min-height: 46px;
+    padding: 11px 0;
+    border-bottom: var(--hairline);
+}
+
+.settings-row.account-row {
+    align-items: start;
+}
+
+.settings-row.account-row .settings-row-label {
+    padding-top: 3px;
+}
+
+.settings-row-label {
+    color: var(--rr-text);
+    font-weight: 500;
+}
+
+.settings-row-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+/* Name */
+
+.name-cell {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+}
+
+button.picture-button {
+    position: relative;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+}
+
+button.picture-button:hover {
+    background: transparent;
+}
+
+.picture-overlay {
+    position: absolute;
+    inset: 0;
+    padding: 9px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.45);
+    color: #ffffff;
+    opacity: 0;
+    transition: opacity 150ms var(--rr-ease);
+}
+
+button.picture-button:hover .picture-overlay,
+button.picture-button:focus-visible .picture-overlay,
+button.picture-button.is-drop-target .picture-overlay {
+    opacity: 1;
+}
+
+input.name-field {
+    width: 220px;
+    max-width: 100%;
+}
+
+/* Camera */
+
+.camera-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+}
+
+.camera-cell.is-framing .camera-preview,
+.camera-cell.is-framing .camera-buttons {
+    display: none;
+}
+
+.camera-preview {
+    position: relative;
+    width: 208px;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: 9px;
+    background: #141416;
+    box-shadow: 0 0 0 0.5px var(--rr-separator), 0 4px 14px rgba(0, 0, 0, 0.12);
+    transition: box-shadow 150ms var(--rr-ease), transform 200ms var(--spring);
+}
+
+.camera-preview.is-drop-target {
+    box-shadow: 0 0 0 2px var(--rr-accent);
+    transform: scale(1.02);
+}
+
+.camera-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.camera-buttons {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.cropper {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    animation: crop-in 240ms var(--ease-out);
+}
+
+@keyframes crop-in {
+    from {
+        opacity: 0;
+        transform: scale(0.98);
+    }
+}
+
+.cropper-stage {
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #101012;
+    cursor: grab;
+    touch-action: none;
+}
+
+.cropper-stage.is-dragging {
+    cursor: grabbing;
+}
+
+.cropper-image {
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: none;
+    pointer-events: none;
+}
+
+.cropper-mask {
+    position: absolute;
+    inset: 36px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.55), inset 0 0 0 1.5px rgba(255, 255, 255, 0.85);
+    pointer-events: none;
+}
+
+.cropper-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+input.cropper-zoom {
+    width: 110px;
+}
+
+/* Accounts */
+
+.account-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+}
+
+.account-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+}
+
+.account-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.account-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--rr-tertiary-text);
+    transition: background-color 200ms var(--rr-ease);
+}
+
+.account-dot.is-signedIn {
+    background: var(--rr-accent);
+}
+
+.account-dot.is-expired {
+    background: var(--rr-caution);
+}
+
+.account-texts {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.account-status {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-email {
+    overflow: hidden;
+    color: var(--rr-secondary-text);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.account-progress {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--rr-secondary-text);
+}
+
+.account-problem,
+.name-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    animation: crop-in 220ms var(--ease-out);
+}
+
+.account-problem {
+    color: var(--rr-caution);
+}
+
+.name-notice {
+    padding: 8px 8px 8px 12px;
+    border-radius: 9px;
+    background: var(--ink-wash);
+}
+
+.name-notice > span {
+    flex: 1;
+    min-width: 180px;
+}
+
+/* Sign-in card */
+
+.sign-in-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: color-mix(in srgb, var(--rr-background) 55%, transparent);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    transition: opacity 200ms var(--ease-out);
+}
+
+.sign-in-layer.is-opening,
+.sign-in-layer.is-closing {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.sign-in-card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: min(440px, 100%);
+    padding: 22px 22px 20px;
+    border-radius: 18px;
+    background: var(--rr-surface);
+    box-shadow: var(--panel-shadow);
+    transition: transform 260ms var(--spring);
+}
+
+.sign-in-layer.is-opening .sign-in-card,
+.sign-in-layer.is-closing .sign-in-card {
+    transform: scale(0.96) translateY(6px);
+}
+
+.sign-in-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.sign-in-heading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+}
+
+.sign-in-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+}
+
+.sign-in-tag {
+    padding: 0 6px;
+    border: var(--hairline);
+    border-radius: 5px;
+    color: var(--rr-secondary-text);
+    font-size: 12px;
+}
+
+button.sign-in-close {
+    align-self: flex-start;
+    border-radius: 50%;
+    background: var(--rr-hover);
+}
+
+.sign-in-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.sign-in-progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    font-weight: 500;
+}
+
+.sign-in-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.step-number {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--rr-hover);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.step-texts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 2px;
+}
+
+.step-title {
+    font-size: 13.5px;
+    font-weight: 600;
+}
+
+.sign-in-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    color: var(--rr-caution);
+}
+
+.sign-in-waiting {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--rr-secondary-text);
+}
+
+button.show-page-button {
+    align-self: flex-start;
+    height: 30px;
+    margin-left: 36px;
+}
+
+.sign-in-done {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.done-icon {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    color: var(--rr-accent);
+    animation: done-pop 420ms var(--spring);
+}
+
+.done-icon .icon {
+    stroke-width: 2.6;
+}
+
+@keyframes done-pop {
+    from {
+        opacity: 0;
+        transform: scale(0.5);
+    }
+}
+
+.sign-in-failure {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--rr-caution);
+}
+
+.sign-in-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.sign-in-actions button {
+    height: 30px;
+    padding: 0 16px;
+}

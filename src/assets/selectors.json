@@ -1,0 +1,353 @@
+{
+    "_note": "Patterns are case-insensitive regular expressions matched against an element's aria-label (label) or its trimmed text (text); css limits the candidates. Unverified against the live Meet and Zoom UIs until the first test meeting.",
+    "meet": {
+        "in_call": [
+            {
+                "label": "^Leave call"
+            }
+        ],
+        "dismiss": [
+            {
+                "css": "[role=dialog] button, [role=dialog] [role=button], [role=alertdialog] button, [role=alertdialog] [role=button]",
+                "text": "^(Got it|Dismiss|OK|Close|No thanks|Not now)$"
+            },
+            {
+                "text": "^Got it$"
+            }
+        ],
+        "name_input": [
+            {
+                "css": "input",
+                "label": "^Your name$"
+            },
+            {
+                "css": "input[placeholder]",
+                "label": "your name"
+            }
+        ],
+        "join": [
+            {
+                "text": "^Join now$"
+            },
+            {
+                "text": "^Ask to join$"
+            },
+            {
+                "text": "^Join here too$"
+            }
+        ],
+        "mic": [
+            {
+                "label": "^Turn (on|off) microphone"
+            }
+        ],
+        "mic_muted_label": "^Turn on microphone",
+        "camera": [
+            {
+                "label": "^Turn (on|off) camera"
+            }
+        ],
+        "camera_off_label": "^Turn on camera",
+        "lobby_text": "Asking to be let in|You'll join the call when someone lets you in|Waiting for someone to let you in|Please wait until a meeting host|Please wait until a meeting host brings you into the call|brings you into the call",
+        "denied_text": "You can't join this call|denied your request|No one responded to your request|You've been removed from the meeting|You can't join this video call",
+        "ended_text": "You left the meeting|The call has ended|You've been removed|Return to home screen|Rejoin",
+        "captions_on": [
+            {
+                "label": "^Turn on captions"
+            },
+            {
+                "css": "button, [role=button]",
+                "label": "^(?!.*(turn off|hide|setting|language)).*(captions|subtitles)"
+            }
+        ],
+        "captions_active": [
+            {
+                "label": "^(Turn off|Hide) captions"
+            }
+        ],
+        "chat_open": [
+            {
+                "label": "^Chat with everyone"
+            },
+            {
+                "label": "^Open chat"
+            },
+            {
+                "label": "^Chat$"
+            }
+        ],
+        "chat_input": [
+            {
+                "css": "textarea:not([disabled])",
+                "label": "^(?!.*isn.t available).*message"
+            },
+            {
+                "css": "textarea:not([disabled])",
+                "label": "^(?!.*isn.t available)"
+            }
+        ],
+        "chat_send": [
+            {
+                "label": "^Send( a)? message"
+            }
+        ],
+        "chat_close": [
+            {
+                "label": "^Chat with everyone"
+            },
+            {
+                "label": "^Close chat"
+            }
+        ],
+        "leave": [
+            {
+                "label": "^Leave call"
+            }
+        ],
+        "leave_confirm": [
+            {
+                "text": "^Just leave the call$"
+            },
+            {
+                "text": "^Leave call$"
+            }
+        ],
+        "dom": {
+            "tile": [
+                "[data-participant-id]",
+                "[data-requested-participant-id]"
+            ],
+            "tile_id_attrs": [
+                "data-participant-id",
+                "data-requested-participant-id"
+            ],
+            "tile_name": [
+                "[data-self-name]",
+                ".notranslate",
+                "[jsname] > span"
+            ],
+            "speaking": [],
+            "active_speaker_name": [],
+            "captions_region": [
+                "[role=region][aria-label*=aption]"
+            ],
+            "caption_block": [],
+            "roster_name": [
+                "[role=listitem][aria-label]"
+            ],
+            "self_marker": [
+                "[aria-label=\"Backgrounds and effects\"]",
+                "[aria-label=\"Reframe\"]",
+                "[data-self-name]"
+            ]
+        },
+        "captions_region": [
+            {
+                "css": "[role=region][aria-label*=aption]"
+            }
+        ],
+        "captions_key": "c",
+        "in_call_evidence": {
+            "css": "[data-participant-id]",
+            "min_count": 2
+        }
+    },
+    "zoom": {
+        "in_call": [
+            {
+                "label": "^Leave$"
+            },
+            {
+                "css": "button",
+                "text": "^Leave$"
+            },
+            {
+                "label": "leave meeting"
+            }
+        ],
+        "browser_link": [
+            {
+                "css": "a, button, [role=button]",
+                "text": "^Join from (your|the) browser"
+            },
+            {
+                "css": "a",
+                "text": "join from your browser"
+            }
+        ],
+        "dismiss": [
+            {
+                "css": "button, [role=button]",
+                "text": "^(Got it|OK|Continue|I Agree|Agree)$"
+            }
+        ],
+        "name_input": [
+            {
+                "css": "#input-for-name"
+            },
+            {
+                "css": "input",
+                "label": "name"
+            },
+            {
+                "css": "input[placeholder]",
+                "label": "name"
+            }
+        ],
+        "passcode_input": [
+            {
+                "css": "input",
+                "label": "passcode"
+            },
+            {
+                "css": "#input-for-pwd"
+            }
+        ],
+        "join": [
+            {
+                "css": "button, [role=button]",
+                "text": "^Join$"
+            }
+        ],
+        "preview_mic": [
+            {
+                "css": "button",
+                "label": "^(mute|unmute)$"
+            },
+            {
+                "css": "button",
+                "text": "^(Mute|Unmute)$"
+            }
+        ],
+        "audio_join": [
+            {
+                "text": "^Join Audio by Computer$"
+            },
+            {
+                "text": "^Join with Computer Audio$"
+            },
+            {
+                "text": "^Join Audio$"
+            },
+            {
+                "label": "join audio"
+            }
+        ],
+        "mic": [
+            {
+                "label": "(un)?mute my microphone"
+            },
+            {
+                "css": "button",
+                "label": "^(mute|unmute)$"
+            }
+        ],
+        "mic_muted_label": "^unmute",
+        "camera": [
+            {
+                "label": "(start|stop) my video"
+            }
+        ],
+        "camera_off_label": "^start",
+        "lobby_text": "Please wait, the meeting host will let you in soon|Waiting for the host to start|host will let you in|waiting room",
+        "denied_text": "You have been removed|Unable to join|Invalid meeting ID|meeting passcode is wrong",
+        "ended_text": "This meeting has been ended|The meeting has ended|ended by host|You have been removed",
+        "captions_on": [
+            {
+                "text": "^Show Captions$"
+            },
+            {
+                "label": "^show captions"
+            },
+            {
+                "css": "button, [role=button]",
+                "label": "^(?!.*(hide|setting)).*(captions|subtitles)"
+            }
+        ],
+        "captions_active": [
+            {
+                "text": "^Hide Captions$"
+            }
+        ],
+        "chat_open": [
+            {
+                "label": "open the chat panel"
+            },
+            {
+                "css": "button",
+                "text": "^Chat$"
+            }
+        ],
+        "chat_input": [
+            {
+                "css": "[contenteditable=true]",
+                "label": "message|chat"
+            },
+            {
+                "css": "textarea",
+                "label": "message|chat"
+            },
+            {
+                "css": "[contenteditable=true]"
+            },
+            {
+                "css": "textarea"
+            }
+        ],
+        "chat_send": [
+            {
+                "label": "^send"
+            }
+        ],
+        "chat_close": [
+            {
+                "label": "close the chat panel"
+            }
+        ],
+        "leave": [
+            {
+                "label": "^Leave$"
+            },
+            {
+                "css": "button",
+                "text": "^Leave$"
+            }
+        ],
+        "leave_confirm": [
+            {
+                "text": "^Leave Meeting$"
+            }
+        ],
+        "dom": {
+            "tile": [
+                ".video-avatar__avatar",
+                ".gallery-video-container__video-frame"
+            ],
+            "tile_id_attrs": [
+                "data-userid",
+                "id"
+            ],
+            "tile_name": [
+                ".video-avatar__avatar-name",
+                "[class*=avatar-name]"
+            ],
+            "speaking": [
+                ".video-avatar__avatar--speaking",
+                "[class*=active-speaker]"
+            ],
+            "active_speaker_name": [
+                ".speaker-active-container__video-frame .video-avatar__avatar-name",
+                ".speaker-bar-container__video-frame--active .video-avatar__avatar-name",
+                "[class*=active-speaker] [class*=name]"
+            ],
+            "captions_region": [
+                "#live-transcription-subtitle",
+                "[class*=live-transcription-subtitle]"
+            ],
+            "caption_block": [],
+            "roster_name": [
+                ".participants-item__display-name"
+            ]
+        }
+    }
+}

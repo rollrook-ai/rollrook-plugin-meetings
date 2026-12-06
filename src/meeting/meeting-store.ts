@@ -1,0 +1,216 @@
+import { FailedError, files, storage } from "@rollrook-ai/sdk";
+import type { FileEntry } from "@rollrook-ai/sdk";
+import { MeetingSummary } from "../processing/meeting-summary.js";
+import { ProcessingError } from "../processing/processing-error.js";
+import { MeetingTranscript } from "../processing/meeting-transcript.js";
+import { MeetingError } from "./meeting-error.js";
+import { MeetingJson } from "./meeting-json.js";
+import type { MeetingRecord } from "./meeting-record.js";
+import { MeetingRecords } from "./meeting-record.js";
+import type { ScheduledJoin } from "./scheduled-join.js";
+import { ScheduledJoins } from "./scheduled-join.js";
+import type { MeetingSettings } from "./secretary.js";
+import { Secretary } from "./secretary.js";
+
+/**
+ * The plugin's data folder: each meeting in `recordings/<id>/` as the
+ * native app kept it (`meeting.json`, its tracks and recorder files,
+ * `transcript.json`, `transcript.md`, `summary.json`, `join.jsonl`,
+ * `screenshots/`), the invitations in `scheduled.json`, the secretary's
+ * picture in `secretary-picture.png` and its camera frame in `camera.png`.
+ * The settings live in the plugin's storage under `settings`; a native
+ * `legacy-settings.json` is read into them once and deleted.
+ */
+export class MeetingStore {
+    static readonly RECORDINGS_FOLDER = "recordings";
+    static readonly PICTURE_PATH = "secretary-picture.png";
+    static readonly CAMERA_PATH = "camera.png";
+    static readonly LEGACY_SETTINGS_PATH = "legacy-settings.json";
+    static readonly SETTINGS_KEY = "settings";
+    /** The side of the kept picture, in pixels. */
+    static readonly PICTURE_SIDE = 720;
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @returns its folder in the data folder
+     */
+    static folder(meeting_id: string): string {
+        return `${MeetingStore.RECORDINGS_FOLDER}/${meeting_id}`;
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @param name - a file in its folder
+     * @returns the file's path in the data folder
+     */
+    static path(meeting_id: string, name: string): string {
+        return `${MeetingStore.folder(meeting_id)}/${name}`;
+    }
+
+    /**
+     * @param path - a file in the data folder
+     * @returns its text, or undefined when it is not there
+     */
+    static async read_text(path: string): Promise<string | undefined> {
+        try {
+            return await files.read(path);
+        } catch (err: unknown) {
+            if (err instanceof FailedError) {
+                return undefined;
+            }
+            throw err;
+        }
+    }
+
+    /**
+     * Read the settings, taking the native ones in the first time.
+     *
+     * @returns the settings
+     */
+    static async read_settings(): Promise<MeetingSettings> {
+        const kept = await storage.get(MeetingStore.SETTINGS_KEY);
+        const legacy = await MeetingStore.read_text(MeetingStore.LEGACY_SETTINGS_PATH);
+        if (legacy === undefined) {
+            return Secretary.decode(kept);
+        }
+        let settings = Secretary.decode(kept);
+        try {
+            settings = Secretary.decode(MeetingJson.object(legacy, MeetingStore.LEGACY_SETTINGS_PATH));
+        } catch (err: unknown) {
+            if (!(err instanceof MeetingError)) {
+                throw err;
+            }
+            console.error(err.message);
+        }
+        await MeetingStore.write_settings(settings);
+        await files.delete(MeetingStore.LEGACY_SETTINGS_PATH);
+        return settings;
+    }
+
+    /**
+     * @param settings - the settings to keep
+     */
+    static async write_settings(settings: MeetingSettings): Promise<void> {
+        await storage.set(MeetingStore.SETTINGS_KEY, Secretary.encode(settings));
+    }
+
+    /**
+     * @returns the ids of the meeting folders
+     */
+    static async list_ids(): Promise<string[]> {
+        let list_entries: FileEntry[];
+        try {
+            list_entries = await files.list(MeetingStore.RECORDINGS_FOLDER);
+        } catch (err: unknown) {
+            if (err instanceof FailedError) {
+                return [];
+            }
+            throw err;
+        }
+        return list_entries.filter((entry: FileEntry) => entry.is_directory).map((entry: FileEntry) => entry.name);
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @returns its record, or undefined when its folder holds none it can read
+     */
+    static async read(meeting_id: string): Promise<MeetingRecord | undefined> {
+        const text = await MeetingStore.read_text(MeetingStore.path(meeting_id, MeetingRecords.FILE_NAME));
+        if (text === undefined) {
+            return undefined;
+        }
+        try {
+            return MeetingRecords.decode(MeetingJson.object(text, `${meeting_id}/meeting.json`));
+        } catch (err: unknown) {
+            if (err instanceof MeetingError) {
+                console.error(err.message);
+                return undefined;
+            }
+            throw err;
+        }
+    }
+
+    /**
+     * @param record - a meeting to keep, its folder made when missing
+     */
+    static async save(record: MeetingRecord): Promise<void> {
+        await files.write(MeetingStore.path(record.id, MeetingRecords.FILE_NAME), MeetingJson.encode(MeetingRecords.encode(record)));
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     */
+    static async delete(meeting_id: string): Promise<void> {
+        await files.delete(MeetingStore.folder(meeting_id));
+    }
+
+    /**
+     * @returns the kept invitations
+     */
+    static async read_scheduled(): Promise<ScheduledJoin[]> {
+        const text = await MeetingStore.read_text(ScheduledJoins.FILE_NAME);
+        if (text === undefined) {
+            return [];
+        }
+        try {
+            return ScheduledJoins.decode_list(JSON.parse(text));
+        } catch (err: unknown) {
+            if (err instanceof SyntaxError) {
+                return [];
+            }
+            throw err;
+        }
+    }
+
+    /**
+     * @param list_joins - the invitations to keep
+     */
+    static async write_scheduled(list_joins: readonly ScheduledJoin[]): Promise<void> {
+        await files.write(ScheduledJoins.FILE_NAME, MeetingJson.encode(list_joins.map((join: ScheduledJoin) => ScheduledJoins.encode(join))));
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @returns its transcript, when written
+     */
+    static async read_transcript(meeting_id: string): Promise<MeetingTranscript | undefined> {
+        const text = await MeetingStore.read_text(MeetingStore.path(meeting_id, MeetingTranscript.FILE_NAME));
+        return text === undefined ? undefined : MeetingStore.parse(text, (raw: unknown) => MeetingTranscript.from_json(raw));
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @returns its minutes, when written
+     */
+    static async read_summary(meeting_id: string): Promise<MeetingSummary | undefined> {
+        const text = await MeetingStore.read_text(MeetingStore.path(meeting_id, MeetingSummary.FILE_NAME));
+        return text === undefined ? undefined : MeetingStore.parse(text, (raw: unknown) => MeetingSummary.from_json(raw));
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @param summary - its minutes to keep
+     */
+    static async write_summary(meeting_id: string, summary: MeetingSummary): Promise<void> {
+        await files.write(MeetingStore.path(meeting_id, MeetingSummary.FILE_NAME), MeetingJson.encode(summary.to_json()));
+    }
+
+    /**
+     * @returns whether the secretary has a picture
+     */
+    static async has_picture(): Promise<boolean> {
+        return (await files.stat(MeetingStore.PICTURE_PATH)).exists;
+    }
+
+    private static parse<Value>(text: string, read: (raw: unknown) => Value): Value | undefined {
+        try {
+            return read(JSON.parse(text));
+        } catch (err: unknown) {
+            if (err instanceof SyntaxError || err instanceof ProcessingError) {
+                console.error(`cannot read a meeting document: ${err.message}`);
+                return undefined;
+            }
+            throw err;
+        }
+    }
+}
