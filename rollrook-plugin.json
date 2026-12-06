@@ -1,0 +1,118 @@
+{
+  "id": "rollrook.meetings",
+  "name": "Meetings",
+  "version": "2.0.0",
+  "description": "A meeting secretary that joins your Google Meet and Zoom meetings in a browser of its own, records each speaker, transcribes on the Mac and writes the minutes.",
+  "publisher": "rollrook",
+  "icon": "icon.svg",
+  "views": [
+    {
+      "id": "page",
+      "slot": "sidebar",
+      "entry": "page.html",
+      "title": "Meetings",
+      "icon": "icon.svg"
+    },
+    {
+      "id": "settings",
+      "slot": "settings",
+      "entry": "settings.html",
+      "height": 520
+    },
+    {
+      "id": "worker",
+      "slot": "background",
+      "entry": "background.html"
+    }
+  ],
+  "permissions": [
+    "raven",
+    "people.read",
+    "people.write",
+    "calendar.read",
+    "browser",
+    "models:speech-to-text"
+  ],
+  "contributes": {
+    "raven": {
+      "skill": "skill.md",
+      "tools": [
+        {
+          "name": "join",
+          "description": "Send the user's meeting secretary into a Google Meet or Zoom meeting by its link. The user approves it first; nothing joins until then. The secretary records each speaker and RollRook transcribes on the Mac afterwards. It attends one meeting at a time.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "type": "string",
+                "description": "the meeting's Google Meet or Zoom link"
+              },
+              "title": {
+                "type": "string",
+                "description": "what the meeting is called, as its calendar event says; the service and code when left out"
+              }
+            },
+            "required": [
+              "link"
+            ],
+            "additionalProperties": false
+          },
+          "confirm": true
+        },
+        {
+          "name": "leave",
+          "description": "Have the meeting secretary leave the meeting it is in now. What it recorded is kept and processed.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "status",
+          "description": "Where the meeting secretary is now: the meeting it is in, joining or waiting to be let into, with how long it has been there and who is speaking; or that it is in none. Also whether it is set up: its name, its Google and Zoom sign-ins and the speech model.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "list",
+          "description": "List the meetings the secretary attended, newest first, each with its id, title, service, when it started and ended, and how it went.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200,
+                "description": "How many meetings to give. Defaults to 20."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "get",
+          "description": "Read one meeting the secretary attended by its id from meetings_list: its title, times, participants and how it went, where its transcript and minutes stand, the minutes (overview, questions, what happened, conclusions, actions) once written, and the transcript, one line per turn with its time and speaker.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "the meeting's id, from meetings_list"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  },
+  "minRollRook": "0.7.4",
+  "repository": "https://github.com/rollrook-ai/rollrook-plugin-meetings"
+}

@@ -1,0 +1,4 @@
+node_modules/
+dist/
+*.rrplugin
+.DS_Store

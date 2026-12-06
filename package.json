@@ -1,0 +1,28 @@
+{
+  "name": "rollrook-plugin-meetings",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "rollrook-plugin build",
+    "link": "rollrook-plugin dev",
+    "pack": "rollrook-plugin pack",
+    "validate": "rollrook-plugin validate",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "screenshots": "node scripts/screenshots.mjs"
+  },
+  "dependencies": {
+    "@rollrook-ai/sdk": "file:../rollrook-sdk/packages/sdk"
+  },
+  "devDependencies": {
+    "@rollrook-ai/plugin-cli": "file:../rollrook-sdk/packages/cli",
+    "happy-dom": "^21.0.4",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "license": "MIT"
+}
