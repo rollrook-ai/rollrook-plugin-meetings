@@ -8,7 +8,7 @@ import type { MeetingRecord } from "./meeting-record.js";
 import { MeetingRecords } from "./meeting-record.js";
 import type { ScheduledJoin } from "./scheduled-join.js";
 import { ScheduledJoins } from "./scheduled-join.js";
-import type { MeetingRetention, MeetingSettings, SecretaryService } from "./secretary.js";
+import type { JoinMode, MeetingRetention, MeetingSettings, SecretaryService } from "./secretary.js";
 import { Secretary, SecretaryServices } from "./secretary.js";
 
 /** Where a sign-in in the secretary's browser stands. */
@@ -66,7 +66,7 @@ export interface MeetingsState {
 
 /** What a view asks of the background view. */
 export type MeetingCommand =
-    | { type: "join"; link: string }
+    | { type: "join"; link: string; title?: string; join_mode?: JoinMode }
     | { type: "leave" }
     | { type: "invite"; event_id: string }
     | { type: "cancel_invite"; event_id: string }

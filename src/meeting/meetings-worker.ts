@@ -234,7 +234,11 @@ export class MeetingsWorker implements MeetingToolHost {
                 if (link === undefined) {
                     throw new MeetingError(`${command.link} is not a Google Meet or Zoom meeting link`);
                 }
-                await this.join(link, { title: undefined, requester: "user" });
+                await this.join(link, {
+                    title: typeof command.title === "string" && command.title.trim() !== "" ? command.title : undefined,
+                    requester: "user",
+                    join_mode: Secretary.LIST_JOIN_MODES.find((candidate: JoinMode) => candidate === command.join_mode),
+                });
                 break;
             }
             case "leave":
@@ -540,7 +544,7 @@ export class MeetingsWorker implements MeetingToolHost {
             if (!(err instanceof RollRookError)) {
                 throw err;
             }
-            outcome = { phase: "failed", joined_at: undefined, ended_at: new Date(), reason: err.message };
+            outcome = { phase: "failed", joined_at: undefined, ended_at: new Date(), reason: err.message, refusal: undefined };
         }
         clearInterval(this.recording_timer);
         this.recording_timer = undefined;
@@ -553,6 +557,7 @@ export class MeetingsWorker implements MeetingToolHost {
         record.joined_at = outcome.joined_at ?? record.joined_at;
         record.ended_at = outcome.ended_at;
         record.outcome = outcome.reason;
+        record.refusal = outcome.refusal;
         for (const name of this.speech.recording(Date.now()).list_participants) {
             MeetingRecords.note_participant(record, name);
         }

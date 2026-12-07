@@ -49,7 +49,8 @@
         ],
         "camera_off_label": "^Turn on camera",
         "lobby_text": "Asking to be let in|You'll join the call when someone lets you in|Waiting for someone to let you in|Please wait until a meeting host|Please wait until a meeting host brings you into the call|brings you into the call",
-        "denied_text": "You can't join this call|denied your request|No one responded to your request|You've been removed from the meeting|You can't join this video call",
+        "denied_text": "You can't join this call|denied your request|No one responded to your request|You've been removed from the meeting",
+        "guests_refused_text": "You can't join this video call|Only people (with|in|from) .{1,80} can join|Sign in to join this (call|meeting)|To join this (call|meeting), sign in",
         "ended_text": "You left the meeting|The call has ended|You've been removed|Return to home screen|Rejoin",
         "captions_on": [
             {
@@ -251,6 +252,7 @@
         "camera_off_label": "^start",
         "lobby_text": "Please wait, the meeting host will let you in soon|Waiting for the host to start|host will let you in|waiting room",
         "denied_text": "You have been removed|Unable to join|Invalid meeting ID|meeting passcode is wrong",
+        "sign_in_required_text": "authorized attendees only|Sign in to join|only (for )?(signed-in|authenticated) users|requires? (you to )?sign in|You need to sign in",
         "ended_text": "This meeting has been ended|The meeting has ended|ended by host|You have been removed",
         "captions_on": [
             {

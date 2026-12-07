@@ -123,6 +123,21 @@ describe("joining Meet over its fixture pages", () => {
         expect(fixtures.page.url()).toContain("meet-left.html");
     }, TEST_LIMIT_MS);
 
+    test("says plainly when the meeting lets in signed-in accounts only", async () => {
+        const run = new FixtureRun({
+            platform: "meet",
+            first_page: "meet-prejoin.html?next=meet-guests-refused.html",
+            on_phase: () => undefined,
+        });
+        const outcome = await run.run();
+        expect(run.list_phases).toEqual(["joining"]);
+        expect(outcome.phase).toBe("failed");
+        expect(outcome.refusal).toBe("guests_refused");
+        expect(outcome.reason).toBe(MeetingRunner.refusal_reason("guests_refused", SECRETARY));
+        expect(outcome.reason).toContain("could not ask to join as a guest");
+        expect(run.files.steps("stuck")[0]).toMatchObject({ reason: "guests_refused" });
+    }, TEST_LIMIT_MS);
+
     test("gives up when no one lets it in in time", async () => {
         const run = new FixtureRun({
             platform: "meet",
@@ -173,6 +188,29 @@ describe("joining Zoom's web client over its fixture pages", () => {
         expect(run.files.steps("preview_mic_mute_click").length).toBe(1);
         expect(run.files.steps("join_computer_audio").length).toBe(1);
         expect(run.files.steps("call_mic_muted").length).toBe(1);
+    }, TEST_LIMIT_MS);
+
+    test("says plainly when the meeting is for signed-in Zoom users only", async () => {
+        const run = new FixtureRun({
+            platform: "zoom",
+            first_page: "zoom-prejoin.html?next=zoom-sign-in-required.html",
+            on_phase: () => undefined,
+        });
+        const outcome = await run.run();
+        expect(outcome.phase).toBe("failed");
+        expect(outcome.refusal).toBe("sign_in_required");
+        expect(outcome.reason).toBe(`This Zoom meeting is only for people signed in to Zoom, so ${SECRETARY} could not join as a guest.`);
+    }, TEST_LIMIT_MS);
+
+    test("a meeting that denied the request is not taken for one refusing guests", async () => {
+        const run = new FixtureRun({
+            platform: "meet",
+            first_page: "meet-prejoin.html?next=meet-denied.html",
+            on_phase: () => undefined,
+        });
+        const outcome = await run.run();
+        expect(outcome.refusal).toBeUndefined();
+        expect(outcome.reason).toBe(`The meeting did not let ${SECRETARY} in.`);
     }, TEST_LIMIT_MS);
 
     test("leaves the name alone when the address filled it in", async () => {

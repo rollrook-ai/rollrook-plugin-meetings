@@ -127,8 +127,10 @@ describe("meeting records", () => {
             join_mode: "guest",
             started_at: new Date(1_796_500_000_000),
         });
+        record.refusal = "guests_refused";
         const decoded = MeetingRecords.decode(JSON.parse(JSON.stringify(MeetingRecords.encode(record))));
         expect(decoded.join_mode).toBe("guest");
+        expect(decoded.refusal).toBe("guests_refused");
         expect(MeetingRecords.decode({ ...MeetingRecords.encode(record), join_mode: undefined }).join_mode).toBeUndefined();
     });
 

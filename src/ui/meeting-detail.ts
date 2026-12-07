@@ -5,6 +5,7 @@ import type { MeetingTranscript, SpeakerTurn } from "../processing/meeting-trans
 import type { MeetingRecord, MeetingRequester } from "../meeting/meeting-record.js";
 import { MeetingRecords } from "../meeting/meeting-record.js";
 import type { MeetingsState } from "../meeting/meetings-sync.js";
+import { Secretary, SecretaryServices } from "../meeting/secretary.js";
 import type { MeetingDocuments, MeetingsClient } from "../meetings-client.js";
 import { Dom } from "./dom.js";
 import { Icons } from "./icons.js";
@@ -116,7 +117,10 @@ export class MeetingDetail {
         const texts = Dom.element("div", "detail-heading");
         const title = Dom.element("h1", "detail-title", record.title);
         texts.append(title, Dom.element("div", "detail-metadata", MeetingFormat.metadata(record, new Date())));
-        if (record.phase === "failed" && record.outcome !== undefined && record.outcome !== "") {
+        const state = this.client.state;
+        if (record.phase === "failed" && record.refusal !== undefined && state !== undefined) {
+            texts.append(this.refusal(record, state));
+        } else if (record.phase === "failed" && record.outcome !== undefined && record.outcome !== "") {
             const outcome = Dom.element("div", "detail-outcome");
             outcome.append(Dom.icon(Icons.WARNING, "outcome-icon"), Dom.element("span", "", MeetingDetail.sentence(record.outcome)));
             texts.append(outcome);
@@ -149,6 +153,41 @@ export class MeetingDetail {
         });
         header.append(more);
         return header;
+    }
+
+    /**
+     * A meeting that would not have the secretary as a guest: why, said
+     * plainly, and a way in with the service's account when one is signed
+     * in, else to the settings where one is; never joined without the user.
+     */
+    private refusal(record: MeetingRecord, state: MeetingsState): HTMLElement {
+        const service = SecretaryServices.of_platform(record.link.platform);
+        const service_title = SecretaryServices.MAP_TITLES[service];
+        const account = state.settings.map_accounts[service];
+        const name = Secretary.display_name(state.settings);
+        const panel = Dom.element("div", "refusal-panel");
+        panel.append(Dom.element("span", "refusal-text", MeetingDetail.sentence(record.outcome ?? "")));
+        const busy = state.live === undefined ? "" : `${name} is in ${state.live.title}; it attends one meeting at a time`;
+        if (account?.state === "signedIn" && record.join_mode !== "account") {
+            const shown = record.link.platform === "meet" && account.name !== "" ? account.name : name;
+            const join = Dom.element("button", "rr-primary", `Join with ${service_title} Account`);
+            join.type = "button";
+            join.disabled = state.live !== undefined;
+            join.title = busy || `${name} joins again with the ${service_title} account ${account.email || account.name}; the meeting shows ${shown}`;
+            join.addEventListener("click", () => {
+                this.client.send({ type: "join", link: record.link.url, title: record.title, join_mode: "account" }).catch((err: unknown) => console.error(err));
+            });
+            panel.append(join);
+        } else if (account?.state !== "signedIn") {
+            const set_up = Dom.element("button", "quiet-button", `Sign In to ${service_title}…`);
+            set_up.type = "button";
+            set_up.title = `Sign ${name}'s browser in to ${service_title} in the Meetings settings, then join with the account`;
+            set_up.addEventListener("click", () => {
+                ui.open_settings("plugin").catch((err: unknown) => console.error(err));
+            });
+            panel.append(set_up);
+        }
+        return panel;
     }
 
     private static sentence(text: string): string {

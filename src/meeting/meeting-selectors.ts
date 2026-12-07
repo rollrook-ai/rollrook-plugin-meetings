@@ -3,6 +3,7 @@ import type { JsonObject, JsonValue } from "@rollrook-ai/sdk";
 import { MeetingError } from "./meeting-error.js";
 import type { MeetingPlatform } from "./meeting-link.js";
 import { MeetingLink } from "./meeting-link.js";
+import type { JoinRefusal } from "./meeting-record.js";
 
 /** One way to find a control in a meeting's page: a CSS selector, an accessible label or visible text, the last two regular expressions. */
 export interface ControlPattern {
@@ -33,6 +34,10 @@ export interface MeetingSelectors {
     list_audio_join: ControlPattern[] | undefined;
     lobby_text: string;
     denied_text: string;
+    /** What Meet says when the meeting lets in signed-in accounts only. */
+    guests_refused_text: string;
+    /** What Zoom says when the meeting is for signed-in users only. */
+    sign_in_required_text: string;
     ended_text: string;
     list_leave: ControlPattern[];
     list_leave_confirm: ControlPattern[];
@@ -101,6 +106,21 @@ export class MeetingCall {
         return "in_call";
     }
 
+    /**
+     * @param text - the page's text
+     * @param selectors - the service's selectors
+     * @returns why the meeting does not let a guest in, or undefined when the page does not say it refuses one
+     */
+    static refusal(text: string, selectors: MeetingSelectors): JoinRefusal | undefined {
+        if (MeetingCall.matches(selectors.guests_refused_text, text)) {
+            return "guests_refused";
+        }
+        if (MeetingCall.matches(selectors.sign_in_required_text, text)) {
+            return "sign_in_required";
+        }
+        return undefined;
+    }
+
     private static selectors(raw: unknown, platform: string): MeetingSelectors {
         if (!Wire.is_record(raw)) {
             throw new MeetingError(`the ${platform} selectors are not an object`);
@@ -121,6 +141,8 @@ export class MeetingCall {
             list_audio_join: MeetingCall.patterns(raw["audio_join"]),
             lobby_text: MeetingCall.text(raw["lobby_text"]),
             denied_text: MeetingCall.text(raw["denied_text"]),
+            guests_refused_text: MeetingCall.text(raw["guests_refused_text"]),
+            sign_in_required_text: MeetingCall.text(raw["sign_in_required_text"]),
             ended_text: MeetingCall.text(raw["ended_text"]),
             list_leave: MeetingCall.patterns(raw["leave"]) ?? [],
             list_leave_confirm: MeetingCall.patterns(raw["leave_confirm"]) ?? [],

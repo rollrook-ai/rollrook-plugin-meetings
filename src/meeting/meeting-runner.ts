@@ -4,7 +4,7 @@ import { MeetingFiles } from "../processing/meeting-files.js";
 import type { MeetingPlatform } from "./meeting-link.js";
 import { MeetingLog, MeetingPage } from "./meeting-page.js";
 import type { FoundControl, MeetingBrowser, MeetingClock, MeetingLogFiles } from "./meeting-page.js";
-import type { MeetingPhase } from "./meeting-record.js";
+import type { JoinRefusal, MeetingPhase } from "./meeting-record.js";
 import type { ControlPattern, MeetingCallState, MeetingSelectors } from "./meeting-selectors.js";
 import { CallWatch, MeetingCall } from "./meeting-selectors.js";
 
@@ -40,6 +40,8 @@ export interface MeetingRunOutcome {
     joined_at: Date | undefined;
     ended_at: Date;
     reason: string;
+    /** Why the meeting would not have the secretary as a guest, when it said so. */
+    refusal: JoinRefusal | undefined;
 }
 
 /**
@@ -75,6 +77,7 @@ export class MeetingRunner {
     private readonly log: MeetingLog;
     private is_leave_requested = false;
     private is_tab_closed = false;
+    private refusal: JoinRefusal | undefined = undefined;
     private current_page_id: string | undefined = undefined;
 
     /**
@@ -136,6 +139,20 @@ export class MeetingRunner {
             },
             list_forward: ["pcm", "tiles", "speaking", "roster"],
         };
+    }
+
+    /**
+     * What the secretary says when a meeting would not have it as a guest.
+     *
+     * @param refusal - why
+     * @param display_name - the secretary's name
+     * @returns the sentence
+     */
+    static refusal_reason(refusal: JoinRefusal, display_name: string): string {
+        if (refusal === "guests_refused") {
+            return `This Google Meet lets in only people signed in to a Google account, so ${display_name} could not ask to join as a guest.`;
+        }
+        return `This Zoom meeting is only for people signed in to Zoom, so ${display_name} could not join as a guest.`;
     }
 
     /**
@@ -216,6 +233,7 @@ export class MeetingRunner {
             joined_at,
             ended_at: new Date(),
             reason,
+            refusal: this.refusal,
         };
     }
 
@@ -279,6 +297,12 @@ export class MeetingRunner {
                 continue;
             }
             const text = await page.text();
+            const refusal = MeetingCall.refusal(text, selectors);
+            if (refusal !== undefined) {
+                await page.stuck(refusal);
+                this.refusal = refusal;
+                return MeetingRunner.refusal_reason(refusal, this.settings.display_name);
+            }
             if (MeetingCall.matches(selectors.denied_text, text)) {
                 await page.stuck("denied");
                 return `The meeting did not let ${this.settings.display_name} in.`;

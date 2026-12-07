@@ -624,6 +624,33 @@ button.leave-button:hover {
     font-size: 13px;
 }
 
+.refusal-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    margin-top: 4px;
+    padding: 10px 10px 10px 14px;
+    border-radius: 10px;
+    background: var(--ink-wash);
+    color: var(--rr-text);
+    font-size: 13px;
+    line-height: 1.45;
+    animation: refusal-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.refusal-text {
+    flex: 1;
+    min-width: 220px;
+}
+
+@keyframes refusal-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+}
+
 .outcome-icon {
     flex: none;
     width: 14px;

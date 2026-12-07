@@ -32,6 +32,8 @@ class MeetingsPage implements MeetingListHost {
     private readonly detail = new MeetingDetail(this.client, () => this.select(undefined));
     private readonly content = Dom.element("main", "content-pane");
     private shown: HTMLElement | undefined = undefined;
+    /** The live meeting the page showed last, so a join that fails stays in view with why. */
+    private shown_live_id: string | undefined = undefined;
 
     async start(): Promise<void> {
         theme.follow();
@@ -85,6 +87,11 @@ class MeetingsPage implements MeetingListHost {
         }
         this.list.render();
         const live = state.live;
+        const failed = state.list_meetings.find((record) => record.id === this.shown_live_id);
+        if (live === undefined && this.selected_id === undefined && failed?.phase === "failed") {
+            this.selected_id = failed.id;
+        }
+        this.shown_live_id = live !== undefined && (this.selected_id === undefined || this.selected_id === live.id) ? live.id : undefined;
         const selected = state.list_meetings.find((record) => record.id === this.selected_id);
         let view: HTMLElement;
         if (live !== undefined && (this.selected_id === undefined || this.selected_id === live.id)) {

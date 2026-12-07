@@ -12,6 +12,9 @@ export type MeetingPhase = "joining" | "waiting" | "in_call" | "leaving" | "ende
 /** Where a meeting's transcript or minutes stand. */
 export type MeetingStepState = "waiting" | "working" | "done" | "failed";
 
+/** Why a meeting would not have the secretary as a guest: Meet lets in signed-in accounts only, or Zoom signed-in users only. */
+export type JoinRefusal = "guests_refused" | "sign_in_required";
+
 /** Who sent the secretary: the user, a code agent through the assistant, or a calendar invitation. */
 export type MeetingRequester = "user" | "agent" | "calendar";
 
@@ -33,6 +36,8 @@ export interface MeetingRecord {
     ended_at: Date | undefined;
     /** How it ended or why it did not join. */
     outcome: string | undefined;
+    /** Why the meeting would not have it as a guest, when that is why it did not join. */
+    refusal: JoinRefusal | undefined;
     transcript_state: MeetingStepState | undefined;
     summary_state: MeetingStepState | undefined;
     /** Why the last transcript or minutes step failed. */
@@ -49,6 +54,8 @@ export class MeetingRecords {
     static readonly LIST_STEP_STATES: readonly MeetingStepState[] = ["waiting", "working", "done", "failed"];
 
     static readonly LIST_REQUESTERS: readonly MeetingRequester[] = ["user", "agent", "calendar"];
+
+    static readonly LIST_REFUSALS: readonly JoinRefusal[] = ["guests_refused", "sign_in_required"];
 
     static readonly MAP_PHASE_TITLES: Readonly<Record<MeetingPhase, string>> = {
         joining: "Joining",
@@ -116,6 +123,7 @@ export class MeetingRecords {
             joined_at: undefined,
             ended_at: undefined,
             outcome: undefined,
+            refusal: undefined,
             transcript_state: undefined,
             summary_state: undefined,
             step_problem: undefined,
@@ -183,6 +191,7 @@ export class MeetingRecords {
             joined_at: MeetingJson.read_date(raw["joined_at"]),
             ended_at: MeetingJson.read_date(raw["ended_at"]),
             outcome: typeof raw["outcome"] === "string" ? raw["outcome"] : undefined,
+            refusal: MeetingRecords.LIST_REFUSALS.find((candidate: JoinRefusal) => candidate === raw["refusal"]),
             transcript_state: MeetingRecords.step_state(raw["transcript_state"]),
             summary_state: MeetingRecords.step_state(raw["summary_state"]),
             step_problem: typeof raw["step_problem"] === "string" ? raw["step_problem"] : undefined,
@@ -219,6 +228,9 @@ export class MeetingRecords {
         }
         if (record.outcome !== undefined) {
             map_fields["outcome"] = record.outcome;
+        }
+        if (record.refusal !== undefined) {
+            map_fields["refusal"] = record.refusal;
         }
         if (record.transcript_state !== undefined) {
             map_fields["transcript_state"] = record.transcript_state;
