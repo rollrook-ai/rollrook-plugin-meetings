@@ -58,6 +58,19 @@ export class Segmented {
         this.place();
     }
 
+    /**
+     * Say what a choice does, as its tooltip.
+     *
+     * @param key - the choice's key
+     * @param text - what it does
+     */
+    describe(key: string, text: string): void {
+        const button = this.map_buttons.get(key);
+        if (button !== undefined) {
+            button.title = text;
+        }
+    }
+
     private place(): void {
         const current = this.selected_key === null ? undefined : this.map_buttons.get(this.selected_key);
         if (current === undefined || current.offsetWidth === 0) {

@@ -225,18 +225,22 @@ describe("the secretary", () => {
         expect(Secretary.shows_another_name(settings.map_accounts.google, "ada  bot")).toBe(false);
     });
 
-    test("the settings say plainly when a signed-in account shows its own name", () => {
+    test("the settings say plainly what name each service shows", () => {
         const signed_out: SecretaryAccount = { name: "", email: "", state: "signedOut", checked_at: new Date(0) };
-        expect(Secretary.name_notice("google", undefined, "Ada")).toBeUndefined();
-        expect(Secretary.name_notice("google", signed_out, "Ada")).toBeUndefined();
-        expect(Secretary.name_notice("google", account("Ada", "ada@example.com"), "Ada")).toBeUndefined();
-        expect(Secretary.name_notice("google", account("Ada Bot", "ada@example.com"), "Ada")).toContain("Ada Bot, not Ada");
-        expect(Secretary.name_notice("google", account("", ""), "Ada")).toContain("account's name, not Ada");
-        expect(Secretary.name_notice("zoom", signed_out, "Ada")).toBeUndefined();
-        expect(Secretary.name_notice("zoom", account("", ""), "Ada")).toContain("Zoom shows Ada when its join page asks");
-        expect(Secretary.shown_name_tip("google", signed_out, "Ada")).toBe("Meet shows Ada, as a guest someone in the meeting lets in");
-        expect(Secretary.shown_name_tip("google", account("Ada Bot", ""), "Ada")).toBe("Meet shows this account's name, Ada Bot");
-        expect(Secretary.shown_name_tip("zoom", undefined, "Ada")).toBe("Zoom shows Ada, typed on its join page");
+        const bot = account("Ada Bot", "ada@example.com");
+        expect(Secretary.name_line("google", "guest", bot, "Ada")).toBe("Meet shows Ada. It asks to join, and someone in the meeting lets it in.");
+        expect(Secretary.name_line("zoom", "guest", undefined, "Ada")).toBe("Zoom shows Ada, typed on its join page.");
+        expect(Secretary.name_line("google", "account", bot, "Ada")).toBe("Meet shows this account's name, Ada Bot, not Ada.");
+        expect(Secretary.name_line("google", "account", account("Ada", ""), "Ada")).toBe("Meet shows this account's name, Ada.");
+        expect(Secretary.name_line("google", "account", account("", ""), "Ada")).toBe("Meet shows this Google account's name, not Ada.");
+        expect(Secretary.name_line("google", "account", signed_out, "Ada")).toBe("No Google account is signed in yet, so Meet shows Ada as a guest.");
+        expect(Secretary.name_line("zoom", "account", undefined, "Ada")).toBe("No Zoom account is signed in yet, so Zoom shows Ada as a guest.");
+        expect(Secretary.name_line("zoom", "account", account("", ""), "Ada")).toBe("Zoom shows Ada where its join page asks for a name, else this account's name.");
+        expect(Secretary.offers_name_change("google", "account", bot, "Ada")).toBe(true);
+        expect(Secretary.offers_name_change("google", "guest", bot, "Ada")).toBe(false);
+        expect(Secretary.offers_name_change("google", "account", account("Ada", ""), "Ada")).toBe(false);
+        expect(Secretary.offers_name_change("zoom", "account", bot, "Ada")).toBe(false);
+        expect(Secretary.join_mode_tip("google", "guest", "Ada")).toContain("never signed in to Google");
     });
 
     test("the join page's name field is typed over unless it holds the secretary's name", () => {

@@ -8,7 +8,7 @@ import { CameraFrame } from "./meeting/camera-frame.js";
 import type { FramePicture } from "./meeting/camera-frame.js";
 import { MeetingStore } from "./meeting/meeting-store.js";
 import type { MeetingsState, ReadyModel } from "./meeting/meetings-sync.js";
-import type { MeetingRetention, SecretaryService } from "./meeting/secretary.js";
+import type { JoinMode, MeetingRetention, SecretaryService } from "./meeting/secretary.js";
 import { Secretary, SecretaryServices } from "./meeting/secretary.js";
 import { MeetingsClient } from "./meetings-client.js";
 import { Dom } from "./ui/dom.js";
@@ -17,6 +17,7 @@ import { Marks } from "./ui/marks.js";
 import { Menu } from "./ui/menu.js";
 import type { MenuEntry } from "./ui/menu.js";
 import { PictureCropper } from "./ui/picture-cropper.js";
+import { Segmented } from "./ui/segmented.js";
 import { SignInCard } from "./ui/sign-in-card.js";
 
 if (import.meta.env.DEV) {
@@ -26,7 +27,8 @@ if (import.meta.env.DEV) {
 
 /**
  * The plugin's pane in RollRook's settings: the secretary's name and
- * picture, what its camera shows, its Google and Zoom sign-ins, how long
+ * picture, what its camera shows, whether it joins Google Meet and Zoom as
+ * a guest or with an account, its Google and Zoom sign-ins, how long
  * meetings are kept, and the speech model meetings are transcribed with.
  */
 class SettingsPane {
@@ -44,6 +46,8 @@ class SettingsPane {
     private readonly use_initials = Dom.element("button", "", "Use Initials");
     private readonly file_input = Dom.element("input");
     private readonly map_account_cells = new Map<SecretaryService, HTMLElement>();
+    private readonly map_join_modes = new Map<SecretaryService, Segmented>();
+    private readonly map_name_lines = new Map<SecretaryService, HTMLElement>();
     private readonly retention_button = Dom.element("button", "picker-button");
     private readonly model_button = Dom.element("button", "picker-button");
     private readonly sign_in = new SignInCard(this.client);
@@ -130,9 +134,27 @@ class SettingsPane {
             this.row("Camera", "What meetings see of the secretary", [this.camera_cell], "is-tall"),
         ];
         for (const service of SecretaryServices.LIST_SERVICES) {
+            const title = SecretaryServices.MAP_TITLES[service];
+            const join_modes = new Segmented({
+                label: `How to join ${title} meetings`,
+                list_choices: Secretary.LIST_JOIN_MODES.map((join_mode: JoinMode) => ({ key: join_mode, label: Secretary.MAP_JOIN_MODE_TITLES[join_mode] })),
+                class_name: "segmented join-modes",
+                on_select: (key: string) => {
+                    const join_mode = Secretary.LIST_JOIN_MODES.find((candidate: JoinMode) => candidate === key);
+                    if (join_mode !== undefined) {
+                        this.client.send({ type: "join_mode", service, join_mode }).catch((err: unknown) => console.error(err));
+                    }
+                },
+            });
+            this.map_join_modes.set(service, join_modes);
+            const name_line = Dom.element("div", "name-line");
+            this.map_name_lines.set(service, name_line);
             const cell = Dom.element("div", "account-cell");
             this.map_account_cells.set(service, cell);
-            list_rows.push(this.row(SecretaryServices.MAP_TITLES[service], service === "google" ? "Meet lets the secretary in under this account's name" : "The secretary joins Zoom under its own name; the account lets it into meetings that need one", [cell], "account-row"));
+            const column = Dom.element("div", "join-column");
+            column.append(join_modes.element, name_line, cell);
+            const meetings = service === "google" ? "Google Meet" : "Zoom";
+            list_rows.push(this.row(title, `How the secretary joins ${meetings} meetings, and the ${title} account it can join with`, [column], "account-row"));
         }
         list_rows.push(this.row("Keep Meetings", "Recordings and transcripts older than this are deleted", [this.retention_button]));
         list_rows.push(this.row("Transcription", "Speech is turned into text on this Mac, with a model RollRook keeps", [this.model_button, open_models]));
@@ -266,6 +288,7 @@ class SettingsPane {
         this.use_initials.title = `Show ${initials} on ${name}'s camera instead of the picture`;
         this.render_camera(initials, picture_url).catch((err: unknown) => console.error(err));
         for (const service of SecretaryServices.LIST_SERVICES) {
+            this.render_join_mode(service, state);
             const cell = this.map_account_cells.get(service);
             if (cell !== undefined) {
                 this.render_account(cell, service, state);
@@ -304,6 +327,43 @@ class SettingsPane {
         }
     }
 
+    /** The way the secretary joins a service, and the name the meeting shows, with a way to change the account's name where Meet shows it. */
+    private render_join_mode(service: SecretaryService, state: MeetingsState): void {
+        const join_modes = this.map_join_modes.get(service);
+        const name_line = this.map_name_lines.get(service);
+        if (join_modes === undefined || name_line === undefined) {
+            return;
+        }
+        const settings = state.settings;
+        const name = Secretary.display_name(settings);
+        const join_mode = settings.map_join_modes[service];
+        const account = settings.map_accounts[service];
+        join_modes.show(join_mode);
+        for (const choice of Secretary.LIST_JOIN_MODES) {
+            join_modes.describe(choice, Secretary.join_mode_tip(service, choice, name));
+        }
+        const text = Secretary.name_line(service, join_mode, account, name);
+        const list_children: HTMLElement[] = [Dom.element("span", "name-line-text", text)];
+        if (Secretary.offers_name_change(service, join_mode, account, name)) {
+            const is_live = state.live !== undefined;
+            const change = Dom.element("button", "quiet-button", `Change Name on ${SecretaryServices.MAP_TITLES[service]}…`);
+            change.type = "button";
+            change.disabled = is_live;
+            change.title = is_live
+                ? `${name} is in a meeting; change its accounts once it leaves`
+                : `Open the ${SecretaryServices.MAP_TITLES[service]} page where this account's name is changed, in ${name}'s browser`;
+            change.addEventListener("click", () => {
+                this.client.send({ type: "open_name_page", service }).catch((err: unknown) => console.error(err));
+            });
+            list_children.push(change);
+        }
+        const is_new_text = name_line.firstElementChild?.textContent !== text;
+        name_line.replaceChildren(...list_children);
+        if (is_new_text && name_line.isConnected && !Dom.is_reduced_motion()) {
+            name_line.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+        }
+    }
+
     private render_account(cell: HTMLElement, service: SecretaryService, state: MeetingsState): void {
         const settings = state.settings;
         const name = Secretary.display_name(settings);
@@ -334,7 +394,9 @@ class SettingsPane {
             texts.append(Dom.element("span", "account-email", account.email));
         }
         line.append(dot, texts);
-        line.title = Secretary.shown_name_tip(service, account, name);
+        line.title = sign_in_state === "signedIn"
+            ? `${name}'s browser is signed in to ${SecretaryServices.MAP_TITLES[service]} as this account`
+            : `${name}'s browser is not signed in to ${SecretaryServices.MAP_TITLES[service]}`;
         const actions = Dom.element("div", "account-actions");
         const busy = is_live ? `${name} is in a meeting; change its accounts once it leaves` : "";
         if (is_signing_out) {
@@ -375,19 +437,6 @@ class SettingsPane {
             const failure = Dom.element("div", "account-problem");
             failure.append(Dom.icon(Icons.WARNING, "warning-icon"), Dom.element("span", "", MeetingsClient.sentence(problem)));
             list_children.push(failure);
-        }
-        const notice_text = Secretary.name_notice(service, account, name);
-        if (notice_text !== undefined) {
-            const notice = Dom.element("div", "name-notice");
-            const change = Dom.element("button", "quiet-button", `Change Name on ${SecretaryServices.MAP_TITLES[service]}…`);
-            change.type = "button";
-            change.disabled = is_live;
-            change.title = busy || `Open the ${SecretaryServices.MAP_TITLES[service]} page where this account's name is changed, in ${name}'s browser`;
-            change.addEventListener("click", () => {
-                this.client.send({ type: "open_name_page", service }).catch((err: unknown) => console.error(err));
-            });
-            notice.append(Dom.element("span", "", notice_text), change);
-            list_children.push(notice);
         }
         cell.replaceChildren(...list_children);
     }

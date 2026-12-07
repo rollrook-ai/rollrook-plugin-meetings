@@ -1,4 +1,6 @@
-import { Secretary } from "../meeting/secretary.js";
+import { MeetingLink } from "../meeting/meeting-link.js";
+import type { SecretaryService } from "../meeting/secretary.js";
+import { Secretary, SecretaryServices } from "../meeting/secretary.js";
 import type { MeetingsClient } from "../meetings-client.js";
 import { Dom } from "./dom.js";
 import { Icons } from "./icons.js";
@@ -40,8 +42,12 @@ export class HomeView {
         this.name.textContent = name;
         this.setup.textContent = `Set Up ${name}…`;
         const list_items: [string, boolean, string][] = [
-            ["Google Meet", settings.map_accounts.google?.state === "signedIn", "Signed in to Google, Meet lets it in under the account's name; otherwise it asks to join as a guest"],
-            ["Zoom", settings.map_accounts.zoom?.state === "signedIn", "Signed in to Zoom, it can join meetings that require an account"],
+            ...SecretaryServices.LIST_SERVICES.map((service: SecretaryService): [string, boolean, string] => {
+                const platform = SecretaryServices.MAP_PLATFORMS[service];
+                const join_mode = settings.map_join_modes[service];
+                const is_ready = join_mode === "guest" || settings.map_accounts[service]?.state === "signedIn";
+                return [MeetingLink.MAP_PLATFORM_TITLES[platform], is_ready, Secretary.name_line(service, join_mode, settings.map_accounts[service], name)];
+            }),
             ["Transcription", state.list_models.length > 0, "Without a speech model it still records, and transcribes once one is downloaded"],
         ];
         this.chips.replaceChildren(...list_items.map(([title, is_ready, help]) => {

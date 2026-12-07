@@ -76,6 +76,7 @@ export type MeetingCommand =
     | { type: "rename"; name: string }
     | { type: "picture_changed" }
     | { type: "retention"; retention: MeetingRetention }
+    | { type: "join_mode"; service: SecretaryService; join_mode: JoinMode }
     | { type: "model"; model_id: string | undefined }
     | { type: "sign_in"; service: SecretaryService; is_switch: boolean }
     | { type: "sign_out"; service: SecretaryService }

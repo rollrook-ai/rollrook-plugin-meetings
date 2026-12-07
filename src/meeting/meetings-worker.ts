@@ -272,6 +272,15 @@ export class MeetingsWorker implements MeetingToolHost {
                 this.save_settings_soon();
                 this.changed();
                 break;
+            case "join_mode": {
+                const join_mode = Secretary.LIST_JOIN_MODES.find((candidate: JoinMode) => candidate === command.join_mode);
+                if (join_mode !== undefined && SecretaryServices.LIST_SERVICES.includes(command.service)) {
+                    this.settings.map_join_modes[command.service] = join_mode;
+                    this.save_settings_soon();
+                    this.changed();
+                }
+                break;
+            }
             case "model":
                 this.settings.transcription_model = command.model_id;
                 this.save_settings_soon();

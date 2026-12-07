@@ -261,26 +261,37 @@ input.cropper-zoom {
     color: var(--rr-secondary-text);
 }
 
-.account-problem,
-.name-notice {
+.account-problem {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 10px;
+    color: var(--rr-caution);
     animation: crop-in 220ms var(--ease-out);
 }
 
-.account-problem {
-    color: var(--rr-caution);
+.join-column {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
 }
 
-.name-notice {
+.name-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    min-height: 36px;
     padding: 8px 8px 8px 12px;
     border-radius: 9px;
     background: var(--ink-wash);
+    color: var(--rr-text);
+    line-height: 1.4;
 }
 
-.name-notice > span {
+.name-line-text {
     flex: 1;
     min-width: 180px;
 }
