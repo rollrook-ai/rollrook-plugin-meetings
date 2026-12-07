@@ -289,7 +289,7 @@ export class Secretary {
 
     /**
      * The name a service shows the secretary under: Meet shows the signed-in
-     * Google account's, Zoom the name it types.
+     * Google account's, Zoom the name it types on its join page.
      *
      * @param settings - the settings
      * @param platform - the service
@@ -309,9 +309,58 @@ export class Secretary {
      * @returns whether the account shows another name than the secretary's
      */
     static shows_another_name(account: SecretaryAccount, secretary_name: string): boolean {
+        if (account.state !== "signedIn") {
+            return false;
+        }
         const fold = (text: string): string => text.split(/\s+/).filter((word: string) => word !== "").join(" ").toLowerCase();
         const shown = fold(account.name);
         return shown !== "" && shown !== fold(secretary_name);
+    }
+
+    /**
+     * What the settings say about the name a signed-in account shows instead
+     * of the secretary's: Meet joins a signed-in Google account under its own
+     * name only, and Zoom shows a signed-in account's name when its join page
+     * asks for none.
+     *
+     * @param service - the service
+     * @param account - its account, as last read
+     * @param secretary_name - the secretary's name
+     * @returns the sentence, or undefined when the service shows the secretary's name
+     */
+    static name_notice(service: SecretaryService, account: SecretaryAccount | undefined, secretary_name: string): string | undefined {
+        if (account === undefined || account.state !== "signedIn") {
+            return undefined;
+        }
+        if (service === "zoom") {
+            return `Zoom shows ${secretary_name} when its join page asks for a name, else this Zoom account's name.`;
+        }
+        if (account.name === "") {
+            return `Meet shows this Google account's name, not ${secretary_name}; a signed-in account joins Meet only under its own name.`;
+        }
+        if (!Secretary.shows_another_name(account, secretary_name)) {
+            return undefined;
+        }
+        return `Meet shows this Google account's name, ${account.name}, not ${secretary_name}; a signed-in account joins Meet only under its own name.`;
+    }
+
+    /**
+     * @param service - the service
+     * @param account - its account, as last read
+     * @param secretary_name - the secretary's name
+     * @returns the name the service shows the secretary under, said as a tooltip
+     */
+    static shown_name_tip(service: SecretaryService, account: SecretaryAccount | undefined, secretary_name: string): string {
+        const is_signed_in = account !== undefined && account.state === "signedIn";
+        if (service === "zoom") {
+            return is_signed_in
+                ? `Zoom shows ${secretary_name} where its join page asks for a name, else this account's name`
+                : `Zoom shows ${secretary_name}, typed on its join page`;
+        }
+        if (!is_signed_in) {
+            return `Meet shows ${secretary_name}, as a guest someone in the meeting lets in`;
+        }
+        return account.name === "" ? "Meet shows this account's name" : `Meet shows this account's name, ${account.name}`;
     }
 
     /**

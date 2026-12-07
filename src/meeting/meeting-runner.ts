@@ -129,6 +129,19 @@ export class MeetingRunner {
         };
     }
 
+    /**
+     * Whether the pre-join page's name field needs the secretary's name
+     * typed: when it is empty, or holds another name, such as the signed-in
+     * Zoom account's or one left from an earlier join.
+     *
+     * @param field_value - what the field holds
+     * @param display_name - the secretary's name
+     * @returns whether to type the name over it
+     */
+    static needs_name(field_value: string, display_name: string): boolean {
+        return field_value.trim() !== display_name.trim();
+    }
+
     /** The tab the meeting runs in, once it is open. */
     get page_id(): string | undefined {
         return this.current_page_id;
@@ -298,10 +311,13 @@ export class MeetingRunner {
     private async prepare(page: MeetingPage, name_field: FoundControl | undefined): Promise<void> {
         const selectors = this.settings.selectors;
         if (name_field !== undefined) {
-            if (name_field.value === "") {
+            if (MeetingRunner.needs_name(name_field.value, this.settings.display_name)) {
+                if (name_field.value !== "") {
+                    await this.log.write("name_prefilled", { value: name_field.value });
+                }
                 await page.fill(selectors.list_name_input, this.settings.display_name, "fill_name");
             } else {
-                await this.log.write("name_prefilled", { value: name_field.value });
+                await this.log.write("name_ready");
             }
         }
         const passcode = await page.find(selectors.list_passcode_input);

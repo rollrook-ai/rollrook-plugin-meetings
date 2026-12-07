@@ -3,6 +3,7 @@ import type { CalendarEvent } from "@rollrook-ai/sdk";
 import { MeetingJson } from "../src/meeting/meeting-json.js";
 import { MeetingLink } from "../src/meeting/meeting-link.js";
 import { MeetingRecords } from "../src/meeting/meeting-record.js";
+import { MeetingRunner } from "../src/meeting/meeting-runner.js";
 import { ScheduledJoins } from "../src/meeting/scheduled-join.js";
 import type { SecretaryAccount } from "../src/meeting/secretary.js";
 import { Secretary, SecretaryServices, SecretarySwitch } from "../src/meeting/secretary.js";
@@ -182,6 +183,26 @@ describe("the secretary", () => {
         expect(Secretary.shown_name(settings, "zoom")).toBe("Ada");
         expect(Secretary.shows_another_name(settings.map_accounts.google, "Ada")).toBe(true);
         expect(Secretary.shows_another_name(settings.map_accounts.google, "ada  bot")).toBe(false);
+    });
+
+    test("the settings say plainly when a signed-in account shows its own name", () => {
+        const signed_out: SecretaryAccount = { name: "", email: "", state: "signedOut", checked_at: new Date(0) };
+        expect(Secretary.name_notice("google", undefined, "Ada")).toBeUndefined();
+        expect(Secretary.name_notice("google", signed_out, "Ada")).toBeUndefined();
+        expect(Secretary.name_notice("google", account("Ada", "ada@example.com"), "Ada")).toBeUndefined();
+        expect(Secretary.name_notice("google", account("Ada Bot", "ada@example.com"), "Ada")).toContain("Ada Bot, not Ada");
+        expect(Secretary.name_notice("google", account("", ""), "Ada")).toContain("account's name, not Ada");
+        expect(Secretary.name_notice("zoom", signed_out, "Ada")).toBeUndefined();
+        expect(Secretary.name_notice("zoom", account("", ""), "Ada")).toContain("Zoom shows Ada when its join page asks");
+        expect(Secretary.shown_name_tip("google", signed_out, "Ada")).toBe("Meet shows Ada, as a guest someone in the meeting lets in");
+        expect(Secretary.shown_name_tip("google", account("Ada Bot", ""), "Ada")).toBe("Meet shows this account's name, Ada Bot");
+        expect(Secretary.shown_name_tip("zoom", undefined, "Ada")).toBe("Zoom shows Ada, typed on its join page");
+    });
+
+    test("the join page's name field is typed over unless it holds the secretary's name", () => {
+        expect(MeetingRunner.needs_name("", "Ada")).toBe(true);
+        expect(MeetingRunner.needs_name("Ada Lovelace", "Ada")).toBe(true);
+        expect(MeetingRunner.needs_name(" Ada ", "Ada")).toBe(false);
     });
 
     test("settings round-trip with their accounts, in the native shape", () => {

@@ -334,6 +334,7 @@ class SettingsPane {
             texts.append(Dom.element("span", "account-email", account.email));
         }
         line.append(dot, texts);
+        line.title = Secretary.shown_name_tip(service, account, name);
         const actions = Dom.element("div", "account-actions");
         const busy = is_live ? `${name} is in a meeting; change its accounts once it leaves` : "";
         if (is_signing_out) {
@@ -375,14 +376,17 @@ class SettingsPane {
             failure.append(Dom.icon(Icons.WARNING, "warning-icon"), Dom.element("span", "", MeetingsClient.sentence(problem)));
             list_children.push(failure);
         }
-        if (service === "google" && account !== undefined && sign_in_state === "signedIn" && Secretary.shows_another_name(account, name)) {
+        const notice_text = Secretary.name_notice(service, account, name);
+        if (notice_text !== undefined) {
             const notice = Dom.element("div", "name-notice");
-            const change = Dom.element("button", "quiet-button", "Change Name on Google…");
+            const change = Dom.element("button", "quiet-button", `Change Name on ${SecretaryServices.MAP_TITLES[service]}…`);
             change.type = "button";
+            change.disabled = is_live;
+            change.title = busy || `Open the ${SecretaryServices.MAP_TITLES[service]} page where this account's name is changed, in ${name}'s browser`;
             change.addEventListener("click", () => {
                 this.client.send({ type: "open_name_page", service }).catch((err: unknown) => console.error(err));
             });
-            notice.append(Dom.element("span", "", `Meet will show this account's name, ${account.name}, rather than ${name}.`), change);
+            notice.append(Dom.element("span", "", notice_text), change);
             list_children.push(notice);
         }
         cell.replaceChildren(...list_children);
