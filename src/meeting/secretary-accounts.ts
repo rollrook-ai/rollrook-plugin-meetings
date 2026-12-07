@@ -16,8 +16,10 @@ export interface SecretaryAccountsHost {
     settings(): MeetingSettings;
     /** Whether the secretary is in a meeting now. */
     is_in_meeting(): boolean;
-    /** Start the secretary's browser with its camera, or do nothing when it runs. */
+    /** Start the secretary's browser hidden, with its camera, or do nothing when it runs. */
     launch_browser(): Promise<void>;
+    /** Hide the secretary's browser again, once the user is done with it. */
+    hide_browser(): Promise<void>;
     /** Keep the settings now. */
     write_settings(): Promise<void>;
     /** Keep the settings soon, once for a burst of changes. */
@@ -316,6 +318,9 @@ export class SecretaryAccounts {
             this.stage(token, { stage: "failed", message: err.message });
         } finally {
             await this.close_sign_in_page(token, page_id);
+            if (this.sign_in === undefined || this.sign_in.stage === "failed") {
+                await this.host.hide_browser();
+            }
         }
     }
 

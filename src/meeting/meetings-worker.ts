@@ -27,6 +27,7 @@ import type { MeetingCommand, MeetingsState, ReadyModel, SyncMessage, UpcomingEv
 import type { ScheduledJoin } from "./scheduled-join.js";
 import { ScheduledJoins } from "./scheduled-join.js";
 import { SecretaryAccounts } from "./secretary-accounts.js";
+import { SecretaryWindow } from "./secretary-window.js";
 import type { MeetingSettings } from "./secretary.js";
 import { Secretary } from "./secretary.js";
 
@@ -86,6 +87,7 @@ export class MeetingsWorker implements MeetingToolHost {
             settings: () => this.settings,
             is_in_meeting: () => this.live !== undefined,
             launch_browser: () => this.launch_browser(),
+            hide_browser: () => SecretaryWindow.hide(MeetingsWorker.PROFILE),
             write_settings: () => MeetingStore.write_settings(this.settings),
             save_settings_soon: () => this.save_settings_soon(),
             changed: () => this.changed(),
@@ -510,8 +512,10 @@ export class MeetingsWorker implements MeetingToolHost {
     private async attend(meeting_id: string, runner: MeetingRunner): Promise<void> {
         let outcome: MeetingRunOutcome;
         try {
-            await this.camera_chain;
-            await browser.launch({ profile: MeetingsWorker.PROFILE, camera: MeetingStore.CAMERA_PATH });
+            await this.launch_browser();
+            if (this.accounts.sign_in === undefined) {
+                await SecretaryWindow.hide(MeetingsWorker.PROFILE);
+            }
             outcome = await runner.run();
         } catch (err: unknown) {
             if (!(err instanceof RollRookError)) {
@@ -800,6 +804,6 @@ export class MeetingsWorker implements MeetingToolHost {
 
     private async launch_browser(): Promise<void> {
         await this.camera_chain;
-        await browser.launch({ profile: MeetingsWorker.PROFILE, camera: MeetingStore.CAMERA_PATH });
+        await SecretaryWindow.launch(MeetingsWorker.PROFILE, MeetingStore.CAMERA_PATH);
     }
 }

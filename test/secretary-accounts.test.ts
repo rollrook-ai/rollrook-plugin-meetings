@@ -125,6 +125,7 @@ class FakeHost implements SecretaryAccountsHost {
     current: MeetingSettings = Secretary.initial();
     in_meeting = false;
     launches = 0;
+    hides = 0;
     writes = 0;
     launch_failure: RollRookError | undefined = undefined;
 
@@ -141,6 +142,10 @@ class FakeHost implements SecretaryAccountsHost {
             throw this.launch_failure;
         }
         this.launches += 1;
+    }
+
+    async hide_browser(): Promise<void> {
+        this.hides += 1;
     }
 
     async write_settings(): Promise<void> {
@@ -186,8 +191,10 @@ describe("signing the secretary in", () => {
         expect(host.launches).toBe(1);
         expect([...browser.map_pages.values()]).toEqual([{ url: SecretaryServices.MAP_SIGN_IN_URLS.google, is_front: true }]);
         expect(accounts.sign_in?.stage).toBe("waiting");
+        expect(host.hides).toBe(0);
         await accounts.running;
         expect(host.current.map_accounts.google).toMatchObject({ name: "Ada Secretary", email: "ada@example.com", state: "signedIn" });
+        expect(host.hides).toBe(1);
         expect(browser.list_urls).toEqual([]);
         expect(accounts.sign_in).toBeUndefined();
     });
@@ -255,6 +262,7 @@ describe("signing the secretary in", () => {
         browser.sign_in(["SID"], ".google.com");
         await accounts.running;
         expect(host.current.map_accounts.google).toBeUndefined();
+        expect(host.hides).toBe(1);
         expect(browser.list_urls).toEqual([]);
     });
 
