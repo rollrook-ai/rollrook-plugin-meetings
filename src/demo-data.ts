@@ -6,20 +6,22 @@ import { MeetingTranscript } from "./processing/meeting-transcript.js";
 import type { TranscriptLine } from "./processing/meeting-transcript.js";
 import { MeetingJson } from "./meeting/meeting-json.js";
 import { MeetingLink } from "./meeting/meeting-link.js";
-import type { MeetingRecord } from "./meeting/meeting-record.js";
+import type { MeetingPhase, MeetingRecord } from "./meeting/meeting-record.js";
 import { MeetingRecords } from "./meeting/meeting-record.js";
+import { MeetingRunner } from "./meeting/meeting-runner.js";
 import { MeetingStore } from "./meeting/meeting-store.js";
 import type { MeetingsWorker } from "./meeting/meetings-worker.js";
 import { Secretary } from "./meeting/secretary.js";
 
 /**
  * Made-up meetings for the dev server and the README's screenshots: three
- * past meetings, one with its transcript and minutes, written into the
- * mock host's data folder; and, when asked, a live meeting with people
- * speaking in turn.
+ * past meetings, one with its transcript and minutes and one a guest was
+ * refused, written into the mock host's data folder; and, when asked, a
+ * live meeting with people speaking in turn, or one the secretary is
+ * still getting into.
  */
 export class DemoData {
-    /** The `localStorage` key that asks for a live meeting in the demo. */
+    /** The `localStorage` key that asks for a live meeting in the demo: `1` in the call, else the phase it is in. */
     static readonly LIVE_KEY = "meetings-demo-live";
     static readonly SEEDED_KEY = "demo_seeded";
     static readonly DAY_MS = 86_400_000;
@@ -57,7 +59,9 @@ export class DemoData {
      * @param now - the demo's moment
      */
     static live(worker: MeetingsWorker, now: Date): void {
-        if (localStorage.getItem(DemoData.LIVE_KEY) !== "1") {
+        const asked = localStorage.getItem(DemoData.LIVE_KEY);
+        const phase = asked === "1" ? "in_call" : MeetingRecords.LIST_PHASES.find((candidate: MeetingPhase) => candidate === asked);
+        if (phase === undefined) {
             return;
         }
         const link = DemoData.link("https://meet.google.com/abc-defg-hij");
@@ -69,7 +73,13 @@ export class DemoData {
             secretary_name: "Ada",
             started_at: new Date(now.getTime() - 31 * DemoData.MINUTE_MS - 40_000),
         });
-        record.phase = "in_call";
+        record.phase = phase;
+        record.join_mode = "guest";
+        if (phase !== "in_call") {
+            record.started_at = new Date(now.getTime() - 2 * DemoData.MINUTE_MS);
+            worker.show_live(record);
+            return;
+        }
         record.joined_at = new Date(now.getTime() - 31 * DemoData.MINUTE_MS);
         worker.show_live(record);
         worker.hear({
@@ -137,8 +147,10 @@ export class DemoData {
             started_at: day(3, 0),
         });
         call.phase = "failed";
-        call.ended_at = new Date(call.started_at.getTime() + 15 * DemoData.MINUTE_MS);
-        call.outcome = "No one let Ada in within 15 minutes.";
+        call.join_mode = "guest";
+        call.ended_at = new Date(call.started_at.getTime() + 20_000);
+        call.refusal = "guests_refused";
+        call.outcome = MeetingRunner.refusal_reason("guests_refused", "Ada");
         return [review, sync, call];
     }
 
