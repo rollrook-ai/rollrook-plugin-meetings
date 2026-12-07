@@ -70,7 +70,7 @@
         },
         {
           "name": "status",
-          "description": "Where the meeting secretary is now: the meeting it is in, joining or waiting to be let into, with how long it has been there and who is speaking; or that it is in none. Also whether it is set up: its name, its Google and Zoom sign-ins and the speech model.",
+          "description": "Where the meeting secretary is now: the meeting it is in, joining or waiting to be let into, with how long it has been there and who is speaking; or that it is in none. Also whether it is set up: its name, whether it joins Google Meet and Zoom as a guest or with an account, its Google and Zoom sign-ins and the speech model.",
           "input": {
             "type": "object",
             "properties": {},
