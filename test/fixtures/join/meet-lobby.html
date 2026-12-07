@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meet - abc-defg-hij</title>
+</head>
+<body>
+<!-- Meet after Ask to join: waiting for someone in the call to let the guest in. -->
+<main>
+    <h1>Asking to be let in…</h1>
+    <p>You'll join the call when someone lets you in</p>
+    <p id="who"></p>
+    <button>Cancel</button>
+</main>
+<script>
+    document.getElementById("who").textContent = sessionStorage.getItem("joined_name") ?? "";
+</script>
+</body>
+</html>

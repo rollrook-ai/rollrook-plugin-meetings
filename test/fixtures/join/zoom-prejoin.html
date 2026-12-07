@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zoom</title>
+</head>
+<body>
+<!-- Zoom's web client pre-join page: the name field, the preview's microphone and Join once a name is typed. -->
+<main>
+    <h1>Enter Meeting Info</h1>
+    <label for="input-for-name">Your Name</label>
+    <input id="input-for-name" type="text" aria-label="Your Name" placeholder="Your Name">
+    <button id="preview-mic" aria-label="mute">Mute</button>
+    <button id="join" disabled>Join</button>
+</main>
+<script>
+    const name_field = document.getElementById("input-for-name");
+    const join = document.getElementById("join");
+    const mic = document.getElementById("preview-mic");
+    const prefilled = new URLSearchParams(location.search).get("uname");
+    if (prefilled !== null) {
+        name_field.value = prefilled;
+    }
+    join.disabled = name_field.value.trim() === "";
+    name_field.addEventListener("input", () => {
+        join.disabled = name_field.value.trim() === "";
+    });
+    mic.addEventListener("click", () => {
+        const is_live = mic.getAttribute("aria-label") === "mute";
+        mic.setAttribute("aria-label", is_live ? "unmute" : "mute");
+        mic.textContent = is_live ? "Unmute" : "Mute";
+    });
+    join.addEventListener("click", () => {
+        sessionStorage.setItem("joined_name", name_field.value);
+        sessionStorage.setItem("mic", mic.getAttribute("aria-label"));
+        location.href = new URLSearchParams(location.search).get("next") ?? "zoom-waiting-room.html";
+    });
+</script>
+</body>
+</html>

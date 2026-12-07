@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zoom</title>
+</head>
+<body>
+<!-- Zoom in the meeting: Join Audio by Computer first, then the microphone; Leave. -->
+<main>
+    <div id="audio"><button id="join-audio">Join Audio by Computer</button></div>
+    <button id="leave" aria-label="Leave">Leave</button>
+</main>
+<script>
+    document.getElementById("join-audio").addEventListener("click", () => {
+        document.getElementById("audio").innerHTML = '<button aria-label="unmute my microphone">Unmute</button>';
+    });
+    document.getElementById("leave").addEventListener("click", () => {
+        document.querySelector("main").innerHTML = '<h1>This meeting has been ended</h1>';
+    });
+</script>
+</body>
+</html>

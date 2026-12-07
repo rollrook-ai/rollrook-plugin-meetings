@@ -3,7 +3,8 @@ import type { BrowserCookie, BrowserStatus, JsonValue } from "@rollrook-ai/sdk";
 import { describe, expect, test } from "vitest";
 import { MeetingError } from "../src/meeting/meeting-error.js";
 import { SecretaryAccounts } from "../src/meeting/secretary-accounts.js";
-import type { SecretaryAccountsHost, SecretaryBrowser, SecretaryClock } from "../src/meeting/secretary-accounts.js";
+import type { MeetingClock } from "../src/meeting/meeting-page.js";
+import type { SecretaryAccountsHost, SecretaryBrowser } from "../src/meeting/secretary-accounts.js";
 import type { MeetingSettings } from "../src/meeting/secretary.js";
 import { Secretary, SecretaryServices } from "../src/meeting/secretary.js";
 
@@ -108,7 +109,7 @@ class FakeBrowser implements SecretaryBrowser {
 }
 
 /** Time that moves only when the accounts pause. */
-class FakeClock implements SecretaryClock {
+class FakeClock implements MeetingClock {
     time = Date.UTC(2026, 11, 6, 10, 0, 0);
 
     now(): number {

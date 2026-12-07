@@ -2,6 +2,7 @@ import { RollRookError } from "@rollrook-ai/sdk";
 import type { BrowserApi, BrowserCookie } from "@rollrook-ai/sdk";
 import { MeetingError } from "./meeting-error.js";
 import { Pause } from "./meeting-page.js";
+import type { MeetingClock } from "./meeting-page.js";
 import { MeetingRunner } from "./meeting-runner.js";
 import type { SignInState } from "./meetings-sync.js";
 import type { MeetingSettings, SecretaryAccount, SecretaryService } from "./secretary.js";
@@ -28,12 +29,6 @@ export interface SecretaryAccountsHost {
     changed(): void;
 }
 
-/** Time as the accounts see it, real in RollRook and stepped in tests. */
-export interface SecretaryClock {
-    now(): number;
-    pause(milliseconds: number): Promise<void>;
-}
-
 /**
  * The secretary's Google and Zoom accounts in its own browser: which it is
  * signed in to, read from the browser's cookies; signing it in on the
@@ -49,10 +44,6 @@ export class SecretaryAccounts {
     static readonly IDENTITY_TRIES = 10;
     static readonly IDENTITY_PAUSE_MS = 400;
     static readonly BODY_TEXT = "document.body ? document.body.innerText : ''";
-    static readonly REAL_CLOCK: SecretaryClock = {
-        now: () => Date.now(),
-        pause: (milliseconds: number) => Pause.for(milliseconds),
-    };
 
     sign_in: SignInState | undefined = undefined;
     readonly set_signing_out = new Set<SecretaryService>();
@@ -61,7 +52,7 @@ export class SecretaryAccounts {
     private readonly host: SecretaryAccountsHost;
     private readonly browser: SecretaryBrowser;
     private readonly profile: string;
-    private readonly clock: SecretaryClock;
+    private readonly clock: MeetingClock;
     private sign_in_token = 0;
     /** The page the user signs in on, while it is open. */
     private sign_in_page_id: string | undefined = undefined;
@@ -71,11 +62,11 @@ export class SecretaryAccounts {
     /**
      * @param options - the owner, the browser, its profile and the clock
      */
-    constructor(options: { host: SecretaryAccountsHost; browser: SecretaryBrowser; profile: string; clock?: SecretaryClock }) {
+    constructor(options: { host: SecretaryAccountsHost; browser: SecretaryBrowser; profile: string; clock?: MeetingClock }) {
         this.host = options.host;
         this.browser = options.browser;
         this.profile = options.profile;
-        this.clock = options.clock ?? SecretaryAccounts.REAL_CLOCK;
+        this.clock = options.clock ?? Pause.REAL_CLOCK;
     }
 
     /** Read which accounts the secretary's browser is signed in to, from its cookies. */

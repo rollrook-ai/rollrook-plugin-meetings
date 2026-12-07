@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meet - abc-defg-hij</title>
+<style>
+    [data-participant-id] { display: inline-block; width: 160px; height: 90px; margin: 4px; background: #ddd; }
+</style>
+</head>
+<body>
+<!-- Meet in the call: two tiles, the microphone and Leave call. -->
+<main>
+    <div data-participant-id="spaces/a/devices/1"><span class="notranslate">Mia Chen</span></div>
+    <div data-participant-id="spaces/a/devices/2"><span data-self-name="You">Ada</span></div>
+    <div>
+        <button id="mic" aria-label="Turn on microphone (⌘ + d)">Microphone</button>
+        <button id="leave" aria-label="Leave call">Leave</button>
+    </div>
+</main>
+<script>
+    document.getElementById("leave").addEventListener("click", () => {
+        location.href = "meet-left.html";
+    });
+</script>
+</body>
+</html>

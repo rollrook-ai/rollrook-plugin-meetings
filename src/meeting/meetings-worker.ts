@@ -14,6 +14,7 @@ import { LiveSpeech } from "./live-speech.js";
 import type { MeetingRecording } from "./live-speech.js";
 import { MeetingError } from "./meeting-error.js";
 import { MeetingLink } from "./meeting-link.js";
+import { Pause } from "./meeting-page.js";
 import type { MeetingPhase, MeetingRecord, MeetingRequester } from "./meeting-record.js";
 import { MeetingRecords } from "./meeting-record.js";
 import { MeetingRunner } from "./meeting-runner.js";
@@ -488,7 +489,12 @@ export class MeetingsWorker implements MeetingToolHost {
             profile: MeetingsWorker.PROFILE,
             admission_limit_ms: MeetingRunner.ADMISSION_LIMIT_MS,
             call_limit_ms: MeetingRunner.CALL_LIMIT_MS,
-        }, (phase: MeetingPhase) => this.apply_phase(record.id, phase));
+        }, {
+            browser,
+            files,
+            clock: Pause.REAL_CLOCK,
+            on_phase: (phase: MeetingPhase) => this.apply_phase(record.id, phase),
+        });
         this.join_problem = undefined;
         this.live = record;
         this.runner = runner;

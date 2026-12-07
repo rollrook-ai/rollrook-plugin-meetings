@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zoom</title>
+</head>
+<body>
+<!-- Zoom's waiting room. -->
+<main>
+    <h1>Please wait, the meeting host will let you in soon.</h1>
+    <p id="who"></p>
+</main>
+<script>
+    document.getElementById("who").textContent = sessionStorage.getItem("joined_name") ?? "";
+</script>
+</body>
+</html>

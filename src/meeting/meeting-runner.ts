@@ -1,9 +1,9 @@
-import { RollRookError, browser } from "@rollrook-ai/sdk";
+import { RollRookError } from "@rollrook-ai/sdk";
 import type { BindingOptions } from "@rollrook-ai/sdk";
 import { MeetingFiles } from "../processing/meeting-files.js";
 import type { MeetingPlatform } from "./meeting-link.js";
-import { MeetingLog, MeetingPage, Pause } from "./meeting-page.js";
-import type { FoundControl } from "./meeting-page.js";
+import { MeetingLog, MeetingPage } from "./meeting-page.js";
+import type { FoundControl, MeetingBrowser, MeetingClock, MeetingLogFiles } from "./meeting-page.js";
 import type { MeetingPhase } from "./meeting-record.js";
 import type { ControlPattern, MeetingCallState, MeetingSelectors } from "./meeting-selectors.js";
 import { CallWatch, MeetingCall } from "./meeting-selectors.js";
@@ -23,6 +23,15 @@ export interface MeetingRunSettings {
     profile: string;
     admission_limit_ms: number;
     call_limit_ms: number;
+}
+
+/** What a meeting run is driven with and reports to. */
+export interface MeetingRunHost {
+    browser: MeetingBrowser;
+    files: MeetingLogFiles;
+    clock: MeetingClock;
+    /** Told each phase as the secretary reaches it. */
+    on_phase(phase: MeetingPhase): void;
 }
 
 /** How a run ended. */
@@ -62,7 +71,7 @@ export class MeetingRunner {
     private static readonly MS_PER_MINUTE = 60_000;
 
     private readonly settings: MeetingRunSettings;
-    private readonly on_phase: (phase: MeetingPhase) => void;
+    private readonly host: MeetingRunHost;
     private readonly log: MeetingLog;
     private is_leave_requested = false;
     private is_tab_closed = false;
@@ -70,12 +79,12 @@ export class MeetingRunner {
 
     /**
      * @param settings - what the run needs
-     * @param on_phase - told each phase as the secretary reaches it
+     * @param host - the browser, the clock and who hears of each phase
      */
-    constructor(settings: MeetingRunSettings, on_phase: (phase: MeetingPhase) => void) {
+    constructor(settings: MeetingRunSettings, host: MeetingRunHost) {
         this.settings = settings;
-        this.on_phase = on_phase;
-        this.log = new MeetingLog(settings.folder);
+        this.host = host;
+        this.log = new MeetingLog(settings.folder, host.browser, host.files);
     }
 
     /**
@@ -166,19 +175,19 @@ export class MeetingRunner {
         let reason = "";
         try {
             const page = await this.open_tab();
-            this.on_phase("joining");
+            this.host.on_phase("joining");
             await this.log.write("open", { platform: this.settings.platform, origin: new URL(this.settings.url).host });
-            await browser.navigate(page.page_id, this.settings.url);
-            await Pause.for(MeetingRunner.NAVIGATE_PAUSE_MS);
+            await this.host.browser.navigate(page.page_id, this.settings.url);
+            await this.host.clock.pause(MeetingRunner.NAVIGATE_PAUSE_MS);
             const join_reason = await this.join(page);
             if (join_reason === undefined) {
                 joined_at = new Date();
-                this.on_phase("in_call");
+                this.host.on_phase("in_call");
                 await this.after_join(page);
                 reason = await this.watch_call(page);
                 phase = "ended";
                 if (!this.is_tab_closed) {
-                    this.on_phase("leaving");
+                    this.host.on_phase("leaving");
                     await this.leave(page);
                 }
             } else {
@@ -195,7 +204,7 @@ export class MeetingRunner {
         const page_id = this.current_page_id;
         if (page_id !== undefined && !this.is_tab_closed) {
             try {
-                await browser.close(page_id);
+                await this.host.browser.close(page_id);
             } catch (err: unknown) {
                 if (!(err instanceof RollRookError)) {
                     throw err;
@@ -211,14 +220,20 @@ export class MeetingRunner {
     }
 
     private async open_tab(): Promise<MeetingPage> {
-        const page_id = await browser.open(MeetingRunner.BLANK_URL, {
+        const page_id = await this.host.browser.open(MeetingRunner.BLANK_URL, {
             profile: this.settings.profile,
             is_background: true,
         });
         this.current_page_id = page_id;
-        await browser.add_script(page_id, this.settings.hook_source);
-        await browser.add_binding(page_id, MeetingFiles.BINDING_NAME, MeetingRunner.binding(this.settings.folder));
-        return new MeetingPage(page_id, this.settings.tools_source, this.log);
+        await this.host.browser.add_script(page_id, this.settings.hook_source);
+        await this.host.browser.add_binding(page_id, MeetingFiles.BINDING_NAME, MeetingRunner.binding(this.settings.folder));
+        return new MeetingPage({
+            page_id,
+            tools_source: this.settings.tools_source,
+            log: this.log,
+            browser: this.host.browser,
+            clock: this.host.clock,
+        });
     }
 
     private async call_state(page: MeetingPage): Promise<MeetingCallState> {
@@ -237,17 +252,17 @@ export class MeetingRunner {
     /** @returns undefined once in the call, else why it did not get in */
     private async join(page: MeetingPage): Promise<string | undefined> {
         const selectors = this.settings.selectors;
-        const deadline = Date.now() + this.settings.admission_limit_ms;
+        const deadline = this.host.clock.now() + this.settings.admission_limit_ms;
         let is_prepared = false;
         let join_clicks = 0;
         let unknown_since: number | undefined = undefined;
         let last_stuck: number | undefined = undefined;
         let is_waiting = false;
-        while (Date.now() < deadline) {
+        while (this.host.clock.now() < deadline) {
             if (this.is_stopped) {
                 return "stopped before getting in";
             }
-            await Pause.for(MeetingRunner.STEP_PAUSE_MS);
+            await this.host.clock.pause(MeetingRunner.STEP_PAUSE_MS);
             const state = await this.call_state(page);
             if (state === "in_call") {
                 await this.log.write("in_call");
@@ -257,7 +272,7 @@ export class MeetingRunner {
                 unknown_since = undefined;
                 if (!is_waiting) {
                     is_waiting = true;
-                    this.on_phase("waiting");
+                    this.host.on_phase("waiting");
                     await this.log.write("waiting_for_admission");
                 }
                 await page.click(selectors.list_dismiss, "dismiss_dialog");
@@ -272,7 +287,7 @@ export class MeetingRunner {
                 continue;
             }
             if (await page.click(selectors.list_browser_link, "join_from_browser") !== undefined) {
-                await Pause.for(MeetingRunner.BROWSER_LINK_PAUSE_MS);
+                await this.host.clock.pause(MeetingRunner.BROWSER_LINK_PAUSE_MS);
                 continue;
             }
             const join_button = await page.find(selectors.list_join);
@@ -289,11 +304,11 @@ export class MeetingRunner {
                 if (join_button !== undefined && join_clicks < MeetingRunner.JOIN_CLICK_LIMIT) {
                     join_clicks += 1;
                     await page.click(selectors.list_join, "join_click");
-                    await Pause.for(MeetingRunner.JOIN_CLICK_PAUSE_MS);
+                    await this.host.clock.pause(MeetingRunner.JOIN_CLICK_PAUSE_MS);
                 }
                 continue;
             }
-            const now = Date.now();
+            const now = this.host.clock.now();
             unknown_since = unknown_since ?? now;
             if (
                 now - unknown_since > MeetingRunner.STUCK_FIRST_MS
@@ -344,7 +359,7 @@ export class MeetingRunner {
                 return true;
             }
             await page.click(list_patterns, `${step}_mute_click`);
-            await Pause.for(MeetingRunner.MUTE_PAUSE_MS);
+            await this.host.clock.pause(MeetingRunner.MUTE_PAUSE_MS);
         }
         await page.stuck(`${step}_cannot_mute`);
         return false;
@@ -370,11 +385,11 @@ export class MeetingRunner {
                 await page.click(selectors.list_dismiss, "dismiss_dialog");
                 if (await page.click(selectors.list_audio_join, "join_computer_audio") !== undefined) {
                     is_audio_joined = true;
-                    await Pause.for(MeetingRunner.AUDIO_JOIN_PAUSE_MS);
+                    await this.host.clock.pause(MeetingRunner.AUDIO_JOIN_PAUSE_MS);
                 } else if (await page.find(selectors.list_mic) !== undefined) {
                     is_audio_joined = true;
                 } else {
-                    await Pause.for(MeetingRunner.STEP_PAUSE_MS);
+                    await this.host.clock.pause(MeetingRunner.STEP_PAUSE_MS);
                 }
             }
             if (!is_audio_joined) {
@@ -386,17 +401,17 @@ export class MeetingRunner {
     }
 
     private async watch_call(page: MeetingPage): Promise<string> {
-        const deadline = Date.now() + this.settings.call_limit_ms;
+        const deadline = this.host.clock.now() + this.settings.call_limit_ms;
         const watch = new CallWatch();
         let tick = 0;
-        while (Date.now() < deadline) {
+        while (this.host.clock.now() < deadline) {
             if (this.is_leave_requested) {
                 return "left when asked";
             }
             if (this.is_tab_closed) {
                 return "its window was closed";
             }
-            await Pause.for(MeetingRunner.MONITOR_PAUSE_MS);
+            await this.host.clock.pause(MeetingRunner.MONITOR_PAUSE_MS);
             tick += 1;
             if (tick % MeetingRunner.MONITOR_CHECKS_EVERY !== 0) {
                 continue;
@@ -412,9 +427,9 @@ export class MeetingRunner {
     private async leave(page: MeetingPage): Promise<void> {
         const selectors = this.settings.selectors;
         if (await page.click(selectors.list_leave, "leave_click") !== undefined) {
-            await Pause.for(MeetingRunner.LEAVE_PAUSE_MS);
+            await this.host.clock.pause(MeetingRunner.LEAVE_PAUSE_MS);
             await page.click(selectors.list_leave_confirm, "leave_confirm");
-            await Pause.for(MeetingRunner.LEFT_PAUSE_MS);
+            await this.host.clock.pause(MeetingRunner.LEFT_PAUSE_MS);
         } else {
             await this.log.write("leave_control_not_found");
         }

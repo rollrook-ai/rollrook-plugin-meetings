@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meet - abc-defg-hij</title>
+</head>
+<body>
+<!-- Meet's pre-join page for a guest: the name field, the microphone and camera, and Ask to join once a name is typed. -->
+<main>
+    <h1>What's your name?</h1>
+    <input id="name" type="text" aria-label="Your name" placeholder="Your name" autocomplete="off">
+    <div>
+        <button id="mic" aria-label="Turn off microphone (⌘ + d)">Microphone</button>
+        <button id="camera" aria-label="Turn on camera (⌘ + e)">Camera</button>
+    </div>
+    <button id="join" disabled>Ask to join</button>
+    <a href="#">Other ways to join</a>
+</main>
+<script>
+    const name_field = document.getElementById("name");
+    const join = document.getElementById("join");
+    const mic = document.getElementById("mic");
+    const camera = document.getElementById("camera");
+    name_field.addEventListener("input", () => {
+        join.disabled = name_field.value.trim() === "";
+    });
+    mic.addEventListener("click", () => {
+        const is_on = mic.getAttribute("aria-label").startsWith("Turn off");
+        mic.setAttribute("aria-label", is_on ? "Turn on microphone (⌘ + d)" : "Turn off microphone (⌘ + d)");
+    });
+    camera.addEventListener("click", () => {
+        const is_off = camera.getAttribute("aria-label").startsWith("Turn on");
+        camera.setAttribute("aria-label", is_off ? "Turn off camera (⌘ + e)" : "Turn on camera (⌘ + e)");
+    });
+    join.addEventListener("click", () => {
+        sessionStorage.setItem("joined_name", name_field.value);
+        sessionStorage.setItem("camera", camera.getAttribute("aria-label"));
+        sessionStorage.setItem("mic", mic.getAttribute("aria-label"));
+        location.href = new URLSearchParams(location.search).get("next") ?? "meet-lobby.html";
+    });
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
-import { RollRookError, Wire, browser, files } from "@rollrook-ai/sdk";
-import type { JsonObject, JsonValue } from "@rollrook-ai/sdk";
+import { RollRookError, Wire } from "@rollrook-ai/sdk";
+import type { BrowserApi, FilesApi, JsonObject, JsonValue } from "@rollrook-ai/sdk";
 import { MeetingFiles } from "../processing/meeting-files.js";
 import { MeetingJson } from "./meeting-json.js";
 import type { ControlPattern } from "./meeting-selectors.js";
@@ -15,8 +15,25 @@ export interface FoundControl {
     pattern: ControlPattern;
 }
 
+/** The calls of the secretary's browser a meeting's tab is driven with. */
+export type MeetingBrowser = Pick<BrowserApi, "open" | "navigate" | "close" | "focus" | "evaluate" | "click" | "insert_text" | "screenshot" | "add_script" | "add_binding">;
+
+/** The calls of the data folder the join log is written with. */
+export type MeetingLogFiles = Pick<FilesApi, "write_bytes">;
+
+/** Time as the secretary sees it, real in RollRook and stepped in tests. */
+export interface MeetingClock {
+    now(): number;
+    pause(milliseconds: number): Promise<void>;
+}
+
 /** Waiting, in the worker's own time. */
 export class Pause {
+    static readonly REAL_CLOCK: MeetingClock = {
+        now: () => Date.now(),
+        pause: (milliseconds: number) => Pause.for(milliseconds),
+    };
+
     /**
      * @param milliseconds - how long
      */
@@ -36,14 +53,20 @@ export class MeetingLog {
     static readonly SCREENSHOT_QUALITY = 60;
 
     private readonly folder: string;
+    private readonly browser: MeetingBrowser;
+    private readonly files: MeetingLogFiles;
     private screenshot_count = 0;
     private chain: Promise<void> = Promise.resolve();
 
     /**
      * @param folder - the meeting's folder in the data folder
+     * @param browser - the browser that photographs its pages
+     * @param files - the data folder the log is written to
      */
-    constructor(folder: string) {
+    constructor(folder: string, browser: MeetingBrowser, files: MeetingLogFiles) {
         this.folder = folder;
+        this.browser = browser;
+        this.files = files;
     }
 
     /**
@@ -65,7 +88,7 @@ export class MeetingLog {
             const name = `${String(this.screenshot_count).padStart(3, "0")}-${step}.jpg`;
             const path = MeetingFiles.join(this.folder, `${MeetingLog.SCREENSHOTS_FOLDER}/${name}`);
             try {
-                await browser.screenshot(page_id, path, { quality: MeetingLog.SCREENSHOT_QUALITY });
+                await this.browser.screenshot(page_id, path, { quality: MeetingLog.SCREENSHOT_QUALITY });
                 map_record["screenshot"] = `${MeetingLog.SCREENSHOTS_FOLDER}/${name}`;
             } catch (err: unknown) {
                 if (!(err instanceof RollRookError)) {
@@ -75,7 +98,7 @@ export class MeetingLog {
         }
         const line = new TextEncoder().encode(`${JSON.stringify(map_record)}\n`);
         try {
-            await files.write_bytes(MeetingFiles.join(this.folder, MeetingLog.FILE_NAME), line, { append: true });
+            await this.files.write_bytes(MeetingFiles.join(this.folder, MeetingLog.FILE_NAME), line, { append: true });
         } catch (err: unknown) {
             if (!(err instanceof RollRookError)) {
                 throw err;
@@ -100,16 +123,18 @@ export class MeetingPage {
     readonly page_id: string;
     readonly log: MeetingLog;
     private readonly tools_source: string;
+    private readonly browser: MeetingBrowser;
+    private readonly clock: MeetingClock;
 
     /**
-     * @param page_id - the tab
-     * @param tools_source - the page tools, an object of functions as source
-     * @param log - the join log
+     * @param options - the tab, the page tools (an object of functions as source), the join log, the browser and the clock
      */
-    constructor(page_id: string, tools_source: string, log: MeetingLog) {
-        this.page_id = page_id;
-        this.tools_source = tools_source;
-        this.log = log;
+    constructor(options: { page_id: string; tools_source: string; log: MeetingLog; browser: MeetingBrowser; clock: MeetingClock }) {
+        this.page_id = options.page_id;
+        this.tools_source = options.tools_source;
+        this.log = options.log;
+        this.browser = options.browser;
+        this.clock = options.clock;
     }
 
     /**
@@ -120,7 +145,7 @@ export class MeetingPage {
     async call(name: string, list_arguments: JsonValue[] = []): Promise<JsonValue> {
         const expression = `(${this.tools_source}).${name}(${list_arguments.map((argument: JsonValue) => JSON.stringify(argument)).join(", ")})`;
         try {
-            return await browser.evaluate(this.page_id, expression);
+            return await this.browser.evaluate(this.page_id, expression);
         } catch (err: unknown) {
             if (err instanceof RollRookError) {
                 return null;
@@ -171,7 +196,7 @@ export class MeetingPage {
         if (found === undefined) {
             return undefined;
         }
-        await Pause.for(MeetingPage.SETTLE_MS);
+        await this.clock.pause(MeetingPage.SETTLE_MS);
         const again = await this.find([found.pattern]) ?? found;
         await this.press(again);
         await this.log.write(step, { clicked: MeetingPage.caption(again) });
@@ -194,7 +219,7 @@ export class MeetingPage {
         let is_focused = await this.call("focus_found") === true;
         if (!is_focused) {
             await this.press(found);
-            await Pause.for(MeetingPage.FOCUS_PAUSE_MS);
+            await this.clock.pause(MeetingPage.FOCUS_PAUSE_MS);
             await this.find([found.pattern]);
             is_focused = await this.call("focus_found") === true;
         }
@@ -203,7 +228,7 @@ export class MeetingPage {
             return false;
         }
         try {
-            await browser.insert_text(this.page_id, text);
+            await this.browser.insert_text(this.page_id, text);
         } catch (err: unknown) {
             if (!(err instanceof RollRookError)) {
                 throw err;
@@ -220,9 +245,9 @@ export class MeetingPage {
      * @returns it once two looks in a row find it in the same place
      */
     async find_stable(list_patterns: readonly ControlPattern[] | undefined): Promise<FoundControl | undefined> {
-        const deadline = Date.now() + MeetingPage.STABLE_LIMIT_MS;
+        const deadline = this.clock.now() + MeetingPage.STABLE_LIMIT_MS;
         let previous: FoundControl | undefined = undefined;
-        while (Date.now() < deadline) {
+        while (this.clock.now() < deadline) {
             const found = await this.find(list_patterns);
             if (
                 found !== undefined
@@ -233,7 +258,7 @@ export class MeetingPage {
                 return found;
             }
             previous = found;
-            await Pause.for(MeetingPage.STABLE_POLL_MS);
+            await this.clock.pause(MeetingPage.STABLE_POLL_MS);
         }
         return undefined;
     }
@@ -286,7 +311,7 @@ export class MeetingPage {
 
     private async press(control: FoundControl): Promise<void> {
         try {
-            await browser.click(this.page_id, control.x, control.y);
+            await this.browser.click(this.page_id, control.x, control.y);
         } catch (err: unknown) {
             if (!(err instanceof RollRookError)) {
                 throw err;
