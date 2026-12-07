@@ -1,7 +1,7 @@
 {
   "id": "rollrook.meetings",
   "name": "Meetings",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "A meeting secretary that joins your Google Meet and Zoom meetings in a browser of its own, records each speaker, transcribes on the Mac and writes the minutes.",
   "publisher": "rollrook",
   "icon": "icon.svg",
