@@ -68,6 +68,7 @@ export interface MeetingsState {
 export type MeetingCommand =
     | { type: "join"; link: string; title?: string; join_mode?: JoinMode }
     | { type: "leave" }
+    | { type: "show_meeting" }
     | { type: "invite"; event_id: string }
     | { type: "cancel_invite"; event_id: string }
     | { type: "delete"; meeting_id: string }

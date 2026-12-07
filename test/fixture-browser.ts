@@ -35,6 +35,7 @@ export class FixtureBrowser implements MeetingBrowser {
     static async start(): Promise<FixtureBrowser> {
         const chromium_browser = await chromium.launch({ headless: true });
         const context = await chromium_browser.newContext({ viewport: FixtureBrowser.VIEWPORT });
+        await context.route(/^https?:/, (route) => route.abort());
         return new FixtureBrowser(chromium_browser, await context.newPage());
     }
 

@@ -90,6 +90,23 @@
         return total;
     },
 
+    count_shown(css) {
+        let total = 0;
+        for (const { doc, offset_x, offset_y } of this.documents()) {
+            for (const element of doc.querySelectorAll(css)) {
+                const rect = element.getBoundingClientRect();
+                const style = doc.defaultView.getComputedStyle(element);
+                const left = offset_x + rect.left;
+                const top = offset_y + rect.top;
+                const is_on_screen = left < window.innerWidth && top < window.innerHeight && left + rect.width > 0 && top + rect.height > 0;
+                if (rect.width > 0 && rect.height > 0 && is_on_screen && style.visibility !== "hidden" && style.display !== "none") {
+                    total++;
+                }
+            }
+        }
+        return total;
+    },
+
     focus_found() {
         const element = window.__rollrook_found;
         if (!element) {

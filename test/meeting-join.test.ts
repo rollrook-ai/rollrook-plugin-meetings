@@ -28,6 +28,7 @@ class FixtureRun {
     readonly clock = new SteppedClock();
     readonly list_phases: MeetingPhase[] = [];
     readonly runner: MeetingRunner;
+    hides = 0;
     private readonly list_reactions: Promise<void>[] = [];
 
     constructor(options: {
@@ -58,6 +59,11 @@ class FixtureRun {
                 if (reaction !== undefined) {
                     this.list_reactions.push(reaction);
                 }
+            },
+            is_browser_hidden: async () => true,
+            show_page: (page_id: string) => fixtures.focus(page_id),
+            hide_browser: async () => {
+                this.hides += 1;
             },
         });
     }
@@ -211,6 +217,47 @@ describe("joining Zoom's web client over its fixture pages", () => {
         const outcome = await run.run();
         expect(outcome.refusal).toBeUndefined();
         expect(outcome.reason).toBe(`The meeting did not let ${SECRETARY} in.`);
+    }, TEST_LIMIT_MS);
+
+    test("brings a CAPTCHA to the user without touching it, and goes on once it is done", async () => {
+        const focused_before = fixtures.list_focused.length;
+        const run = new FixtureRun({
+            platform: "zoom",
+            first_page: "zoom-prejoin.html?next=zoom-captcha.html",
+            on_phase: async (phase: MeetingPhase, current: FixtureRun) => {
+                if (phase === "verifying") {
+                    for (let wait = 0; wait < 20; wait += 1) {
+                        await current.clock.pause(1000);
+                    }
+                    expect(fixtures.list_focused.slice(focused_before)).toEqual([FixtureBrowser.PAGE_ID]);
+                    expect(current.hides).toBe(0);
+                    await fixtures.show("zoom-waiting-room.html");
+                } else if (phase === "waiting") {
+                    current.runner.request_leave();
+                }
+            },
+        });
+        const outcome = await run.run();
+        expect(run.list_phases).toEqual(["joining", "verifying", "joining", "waiting"]);
+        expect(outcome.reason).toBe("stopped before getting in");
+        expect(run.hides).toBe(1);
+        expect(run.files.steps("stuck")[0]).toMatchObject({ reason: "captcha" });
+        expect(run.files.steps("captcha_done").length).toBe(1);
+        expect(await fixtures.page.evaluate(() => sessionStorage.getItem("clicked_during_check"))).toBeNull();
+    }, TEST_LIMIT_MS);
+
+    test("does not take the invisible reCAPTCHA's badge for a check", async () => {
+        const run = new FixtureRun({
+            platform: "zoom",
+            first_page: "zoom-prejoin.html",
+            on_phase: (phase: MeetingPhase, current: FixtureRun) => {
+                if (phase === "waiting") {
+                    current.runner.request_leave();
+                }
+            },
+        });
+        await run.run();
+        expect(run.list_phases).toEqual(["joining", "waiting"]);
     }, TEST_LIMIT_MS);
 
     test("leaves the name alone when the address filled it in", async () => {

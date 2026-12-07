@@ -13,6 +13,8 @@
     <button id="preview-mic" aria-label="mute">Mute</button>
     <button id="join" disabled>Join</button>
 </main>
+<!-- The invisible reCAPTCHA's badge, shown on the page without asking anything of a person. -->
+<iframe title="reCAPTCHA" style="position: fixed; right: 0; bottom: 0; width: 256px; height: 60px; border: 0;" src="https://www.google.com/recaptcha/api2/anchor?ar=1&amp;k=fixture&amp;size=invisible" srcdoc="&lt;p&gt;protected by reCAPTCHA&lt;/p&gt;"></iframe>
 <script>
     const name_field = document.getElementById("input-for-name");
     const join = document.getElementById("join");

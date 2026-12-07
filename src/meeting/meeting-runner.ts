@@ -32,6 +32,12 @@ export interface MeetingRunHost {
     clock: MeetingClock;
     /** Told each phase as the secretary reaches it. */
     on_phase(phase: MeetingPhase): void;
+    /** Whether the secretary's browser is hidden now. */
+    is_browser_hidden(): Promise<boolean>;
+    /** Bring the browser forward with the meeting's page in front, for the user to act in. */
+    show_page(page_id: string): Promise<void>;
+    /** Hide the browser again. */
+    hide_browser(): Promise<void>;
 }
 
 /** How a run ended. */
@@ -276,11 +282,32 @@ export class MeetingRunner {
         let unknown_since: number | undefined = undefined;
         let last_stuck: number | undefined = undefined;
         let is_waiting = false;
+        let is_checking = false;
+        let was_hidden = false;
         while (this.host.clock.now() < deadline) {
             if (this.is_stopped) {
                 return "stopped before getting in";
             }
             await this.host.clock.pause(MeetingRunner.STEP_PAUSE_MS);
+            if (await this.is_captcha(page)) {
+                if (!is_checking) {
+                    is_checking = true;
+                    unknown_since = undefined;
+                    this.host.on_phase("verifying");
+                    await page.stuck("captcha");
+                    was_hidden = await this.host.is_browser_hidden();
+                    await this.host.show_page(page.page_id);
+                }
+                continue;
+            }
+            if (is_checking) {
+                is_checking = false;
+                this.host.on_phase(is_waiting ? "waiting" : "joining");
+                await this.log.write("captcha_done");
+                if (was_hidden) {
+                    await this.host.hide_browser();
+                }
+            }
             const state = await this.call_state(page);
             if (state === "in_call") {
                 await this.log.write("in_call");
@@ -343,8 +370,17 @@ export class MeetingRunner {
             }
         }
         await page.stuck("admission_timeout");
-        const minutes = Math.round(this.settings.admission_limit_ms / MeetingRunner.MS_PER_MINUTE);
-        return `No one let ${this.settings.display_name} in within ${minutes} minutes.`;
+        const minutes = Math.max(1, Math.round(this.settings.admission_limit_ms / MeetingRunner.MS_PER_MINUTE));
+        return `No one let ${this.settings.display_name} in within ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`;
+    }
+
+    /** Whether the page asks a person to prove they are one, which the secretary never answers. */
+    private async is_captcha(page: MeetingPage): Promise<boolean> {
+        const selectors = this.settings.selectors;
+        if (selectors.captcha_css !== "" && await page.count_shown(selectors.captcha_css) > 0) {
+            return true;
+        }
+        return MeetingCall.matches(selectors.captcha_text, await page.text());
     }
 
     private async prepare(page: MeetingPage, name_field: FoundControl | undefined): Promise<void> {

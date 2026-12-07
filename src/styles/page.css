@@ -458,6 +458,37 @@ button.setup-button {
     line-height: 1;
 }
 
+.check-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 12px;
+    max-width: 440px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--ink-tint);
+    color: var(--rr-text);
+    font-size: 13px;
+    line-height: 1.45;
+    text-align: left;
+}
+
+.check-panel[hidden] {
+    display: none;
+}
+
+.check-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+.check-text {
+    flex: 1;
+    min-width: 220px;
+}
+
 .speaker-chip {
     display: inline-flex;
     align-items: center;

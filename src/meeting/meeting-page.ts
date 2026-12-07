@@ -185,6 +185,15 @@ export class MeetingPage {
     }
 
     /**
+     * @param css - a selector
+     * @returns how many elements match it that a person sees: on screen and not hidden
+     */
+    async count_shown(css: string): Promise<number> {
+        const raw = await this.call("count_shown", [css]);
+        return typeof raw === "number" ? raw : 0;
+    }
+
+    /**
      * Click a control, found again after it settles.
      *
      * @param list_patterns - the ways to find it

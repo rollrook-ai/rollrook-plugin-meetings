@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zoom</title>
+<style>
+    iframe { width: 304px; height: 78px; border: 1px solid #ccc; }
+</style>
+</head>
+<body>
+<!-- Zoom's web client asking for a CAPTCHA before it joins: a reCAPTCHA frame beside the Join button. -->
+<main>
+    <h1>Enter Meeting Info</h1>
+    <input id="input-for-name" type="text" aria-label="Your Name" placeholder="Your Name">
+    <iframe title="reCAPTCHA" src="https://www.google.com/recaptcha/api2/anchor?ar=1&amp;k=fixture&amp;size=normal" srcdoc="&lt;p&gt;checkbox&lt;/p&gt;"></iframe>
+    <p>I'm not a robot</p>
+    <button id="join">Join</button>
+</main>
+<script>
+    document.getElementById("input-for-name").value = sessionStorage.getItem("joined_name") ?? "";
+    document.getElementById("join").addEventListener("click", () => {
+        sessionStorage.setItem("clicked_during_check", "yes");
+    });
+</script>
+</body>
+</html>

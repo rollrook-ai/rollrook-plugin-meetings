@@ -34,6 +34,10 @@ export interface MeetingSelectors {
     list_audio_join: ControlPattern[] | undefined;
     lobby_text: string;
     denied_text: string;
+    /** What the page says when it asks a person to prove they are one. */
+    captcha_text: string;
+    /** The frames and boxes of such a check. */
+    captcha_css: string;
     /** What Meet says when the meeting lets in signed-in accounts only. */
     guests_refused_text: string;
     /** What Zoom says when the meeting is for signed-in users only. */
@@ -141,6 +145,8 @@ export class MeetingCall {
             list_audio_join: MeetingCall.patterns(raw["audio_join"]),
             lobby_text: MeetingCall.text(raw["lobby_text"]),
             denied_text: MeetingCall.text(raw["denied_text"]),
+            captcha_text: MeetingCall.text(raw["captcha_text"]),
+            captcha_css: MeetingCall.text(raw["captcha_css"]),
             guests_refused_text: MeetingCall.text(raw["guests_refused_text"]),
             sign_in_required_text: MeetingCall.text(raw["sign_in_required_text"]),
             ended_text: MeetingCall.text(raw["ended_text"]),

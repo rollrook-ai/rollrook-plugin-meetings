@@ -1,4 +1,4 @@
-import { Bridge, RollRookError } from "@rollrook-ai/sdk";
+import { Bridge, RollRookError, Wire } from "@rollrook-ai/sdk";
 
 /**
  * The secretary's browser kept out of the user's way: started hidden, so
@@ -20,6 +20,15 @@ export class SecretaryWindow {
             camera,
             isHidden: true,
         });
+    }
+
+    /**
+     * @param profile - the browser's profile
+     * @returns whether the browser runs hidden now
+     */
+    static async is_hidden(profile: string): Promise<boolean> {
+        const status = await Bridge.call("browser.status", { profile });
+        return Wire.is_record(status) && status["isHidden"] === true;
     }
 
     /**

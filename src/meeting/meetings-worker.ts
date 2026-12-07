@@ -244,6 +244,9 @@ export class MeetingsWorker implements MeetingToolHost {
             case "leave":
                 this.leave();
                 break;
+            case "show_meeting":
+                await this.show_meeting();
+                break;
             case "invite":
                 this.invite(command.event_id);
                 break;
@@ -505,6 +508,9 @@ export class MeetingsWorker implements MeetingToolHost {
             files,
             clock: Pause.REAL_CLOCK,
             on_phase: (phase: MeetingPhase) => this.apply_phase(record.id, phase),
+            is_browser_hidden: () => SecretaryWindow.is_hidden(Secretary.MAP_PROFILES[join_mode]),
+            show_page: (page_id: string) => browser.focus(page_id),
+            hide_browser: () => SecretaryWindow.hide(Secretary.MAP_PROFILES[join_mode]),
         });
         this.join_problem = undefined;
         this.live = record;
@@ -524,6 +530,15 @@ export class MeetingsWorker implements MeetingToolHost {
         this.runner?.request_leave();
         this.live.phase = "leaving";
         this.changed();
+    }
+
+    /** Bring the secretary's meeting window forward, for a check only a person can finish. */
+    private async show_meeting(): Promise<void> {
+        const page_id = this.runner?.page_id;
+        if (page_id === undefined) {
+            throw new MeetingError("the secretary has no meeting window open");
+        }
+        await browser.focus(page_id);
     }
 
     private async attend(started: MeetingRecord, runner: MeetingRunner): Promise<void> {

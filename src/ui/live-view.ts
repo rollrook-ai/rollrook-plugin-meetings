@@ -1,6 +1,7 @@
 import type { MeetingRecording } from "../meeting/live-speech.js";
-import type { MeetingRecord } from "../meeting/meeting-record.js";
+import type { MeetingPhase, MeetingRecord } from "../meeting/meeting-record.js";
 import { MeetingRecords } from "../meeting/meeting-record.js";
+import { MeetingRunner } from "../meeting/meeting-runner.js";
 import { Secretary } from "../meeting/secretary.js";
 import type { MeetingsClient } from "../meetings-client.js";
 import { Dom } from "./dom.js";
@@ -9,9 +10,11 @@ import { Marks } from "./marks.js";
 import { MeetingFormat } from "./meeting-format.js";
 
 /**
- * The meeting the secretary is in: the secretary listening, its rings
- * following how loud the meeting is, how long it has been in, who speaks
- * now, who is there, lit while they speak, and Leave.
+ * The meeting the secretary is in or getting into: the secretary listening,
+ * its rings following how loud the meeting is, how long it has been in, who
+ * speaks now, who is there, lit while they speak, and Leave; while it waits
+ * to be let in, until when it waits; and when the service asks a person to
+ * finish a check, a way to its window.
  */
 export class LiveView {
     static readonly MARK_SIDE = 76;
@@ -19,6 +22,16 @@ export class LiveView {
     /** How fast the shown level follows the heard one, per second. */
     static readonly LEVEL_EASE = 9;
     static readonly LIST_RINGS = [0, 1, 2];
+    static readonly MAP_LEAVE_LABELS: Readonly<Record<MeetingPhase, string>> = {
+        joining: "Stop Joining",
+        waiting: "Stop Waiting",
+        verifying: "Stop Joining",
+        in_call: "Leave Meeting",
+        leaving: "Leaving…",
+        ended: "Leave Meeting",
+        failed: "Leave Meeting",
+    };
+    static readonly TIME_FORMAT: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
     readonly element = Dom.element("div", "live-view");
     private readonly phase = Dom.element("span", "live-phase");
@@ -32,6 +45,8 @@ export class LiveView {
     private readonly speaker_mark = Dom.element("span", "speaker-mark");
     private readonly speaker_text = Dom.element("span", "speaker-text");
     private readonly participants = Dom.element("div", "participant-flow");
+    private readonly check = Dom.element("div", "check-panel");
+    private readonly check_text = Dom.element("span", "check-text");
     private readonly map_chips = new Map<string, HTMLElement>();
     private readonly leave = Dom.element("button", "leave-button");
     private readonly leave_label = Dom.element("span");
@@ -60,10 +75,17 @@ export class LiveView {
         this.leave.addEventListener("click", () => {
             this.client.send({ type: "leave" }).catch((err: unknown) => console.error(err));
         });
+        const show_window = Dom.element("button", "rr-primary", "Show Window");
+        show_window.type = "button";
+        show_window.addEventListener("click", () => {
+            this.client.send({ type: "show_meeting" }).catch((err: unknown) => console.error(err));
+        });
+        this.check.append(Dom.icon(Icons.WARNING, "check-icon"), this.check_text, show_window);
+        this.check.hidden = true;
         const heading = Dom.element("div", "live-heading");
         heading.append(status, this.title);
         const body = Dom.element("div", "live-body");
-        body.append(heading, this.listening, this.clock, this.speaker, this.participants, this.leave);
+        body.append(heading, this.listening, this.clock, this.check, this.speaker, this.participants, this.leave);
         this.element.append(body);
         client.listen_recording(() => this.render_recording());
         setInterval(() => this.render_clock(), 1000);
@@ -88,9 +110,17 @@ export class LiveView {
         this.title.textContent = record.title;
         Marks.fill_secretary(this.mark, Secretary.initials(state.settings), this.client.picture_url);
         this.listening.title = record.phase === "in_call" ? `${name} is listening` : MeetingRecords.MAP_PHASE_TITLES[record.phase];
-        this.leave_label.textContent = record.phase === "leaving" ? "Leaving…" : "Leave Meeting";
+        this.leave_label.textContent = LiveView.MAP_LEAVE_LABELS[record.phase];
         this.leave.disabled = record.phase === "leaving";
-        this.leave.title = `${name} leaves; what it recorded stays`;
+        this.leave.title = record.phase === "in_call" ? `${name} leaves; what it recorded stays` : `${name} stops trying to get into ${record.title}`;
+        const is_checking = record.phase === "verifying";
+        if (is_checking !== !this.check.hidden) {
+            this.check.hidden = !is_checking;
+            if (is_checking && !Dom.is_reduced_motion()) {
+                this.check.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+            }
+        }
+        this.check_text.textContent = `${record.link.platform_title} wants a person to finish a check before ${name} joins. Finish it in ${name}'s window, and ${name} carries on.`;
         if (is_new) {
             this.participants.replaceChildren();
             this.map_chips.clear();
@@ -141,6 +171,11 @@ export class LiveView {
         let text: string;
         if (list_names.length > 0) {
             text = new Intl.ListFormat(MeetingFormat.LOCALE, { type: "conjunction" }).format(list_names);
+        } else if (record.phase === "waiting") {
+            const gives_up_at = new Date(record.started_at.getTime() + MeetingRunner.ADMISSION_LIMIT_MS);
+            text = `Asked to join as ${record.secretary_name}; waits until ${new Intl.DateTimeFormat(MeetingFormat.LOCALE, LiveView.TIME_FORMAT).format(gives_up_at)}`;
+        } else if (record.phase === "verifying") {
+            text = "Waiting for you";
         } else if (!is_in_call) {
             text = "Not in the call yet";
         } else {

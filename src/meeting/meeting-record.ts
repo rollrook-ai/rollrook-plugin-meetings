@@ -7,7 +7,7 @@ import type { JoinMode } from "./secretary.js";
 import { Secretary } from "./secretary.js";
 
 /** Where the secretary is with a meeting. */
-export type MeetingPhase = "joining" | "waiting" | "in_call" | "leaving" | "ended" | "failed";
+export type MeetingPhase = "joining" | "waiting" | "in_call" | "leaving" | "ended" | "failed" | "verifying";
 
 /** Where a meeting's transcript or minutes stand. */
 export type MeetingStepState = "waiting" | "working" | "done" | "failed";
@@ -49,7 +49,7 @@ export interface MeetingRecord {
 export class MeetingRecords {
     static readonly FILE_NAME = "meeting.json";
 
-    static readonly LIST_PHASES: readonly MeetingPhase[] = ["joining", "waiting", "in_call", "leaving", "ended", "failed"];
+    static readonly LIST_PHASES: readonly MeetingPhase[] = ["joining", "waiting", "in_call", "leaving", "ended", "failed", "verifying"];
 
     static readonly LIST_STEP_STATES: readonly MeetingStepState[] = ["waiting", "working", "done", "failed"];
 
@@ -64,6 +64,7 @@ export class MeetingRecords {
         leaving: "Leaving",
         ended: "Ended",
         failed: "Did not join",
+        verifying: "Needs you to finish a check",
     };
 
     /**
@@ -71,7 +72,7 @@ export class MeetingRecords {
      * @returns whether the secretary is still with the meeting
      */
     static is_live(phase: MeetingPhase): boolean {
-        return phase === "joining" || phase === "waiting" || phase === "in_call" || phase === "leaving";
+        return phase === "joining" || phase === "waiting" || phase === "verifying" || phase === "in_call" || phase === "leaving";
     }
 
     /**
