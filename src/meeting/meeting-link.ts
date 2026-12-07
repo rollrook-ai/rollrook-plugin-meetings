@@ -23,6 +23,8 @@ export class MeetingLink {
     private static readonly LIST_ZOOM_SUFFIXES = [".zoom.us", ".zoom.com"];
     private static readonly ZOOM_WEB_CLIENT = "https://app.zoom.us/wc/join/";
     private static readonly ZOOM_PASSCODE_NAME = "pwd";
+    private static readonly ZOOM_NAME_NAME = "uname";
+    private static readonly ZOOM_WEB_CLIENT_PATH = "/wc/";
     private static readonly MEET_CODE_PATTERN = /^\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:$|[/?#])/;
     private static readonly ZOOM_INVITE_PATTERN = /^\/(?:j|s|w)\/(\d{9,12})/;
     private static readonly ZOOM_NUMBER_PATTERN = /\/(\d{9,12})(?:$|[/?#])/;
@@ -140,6 +142,22 @@ export class MeetingLink {
         const passcode = new URL(this.url).searchParams.get(MeetingLink.ZOOM_PASSCODE_NAME);
         const base = `${MeetingLink.ZOOM_WEB_CLIENT}${this.code}`;
         return passcode === null ? base : `${base}?${MeetingLink.ZOOM_PASSCODE_NAME}=${encodeURIComponent(passcode)}`;
+    }
+
+    /**
+     * Where the secretary goes, with its name in the address where Zoom's web
+     * client takes one to fill its name field.
+     *
+     * @param name - the name the secretary joins under
+     * @returns the address
+     */
+    join_url_named(name: string): string {
+        const url = new URL(this.join_url);
+        if (this.platform !== "zoom" || !url.pathname.includes(MeetingLink.ZOOM_WEB_CLIENT_PATH) || name.trim() === "") {
+            return this.join_url;
+        }
+        url.searchParams.set(MeetingLink.ZOOM_NAME_NAME, name.trim());
+        return url.href;
     }
 
     /**

@@ -1,5 +1,5 @@
 import { FailedError, ModelsApi, RollRookError, browser, calendar, events, files, models, raven } from "@rollrook-ai/sdk";
-import type { CalendarEvent, LocalModel, ModelPolicy } from "@rollrook-ai/sdk";
+import type { BrowserCookie, CalendarEvent, LocalModel, ModelPolicy } from "@rollrook-ai/sdk";
 import { MeetingFiles } from "../processing/meeting-files.js";
 import { MeetingProcessor } from "../processing/meeting-processor.js";
 import { MeetingSummary } from "../processing/meeting-summary.js";
@@ -29,8 +29,8 @@ import type { ScheduledJoin } from "./scheduled-join.js";
 import { ScheduledJoins } from "./scheduled-join.js";
 import { SecretaryAccounts } from "./secretary-accounts.js";
 import { SecretaryWindow } from "./secretary-window.js";
-import type { MeetingSettings } from "./secretary.js";
-import { Secretary } from "./secretary.js";
+import type { JoinMode, MeetingSettings, SecretaryService } from "./secretary.js";
+import { Secretary, SecretaryServices } from "./secretary.js";
 
 /**
  * The background view's model of the secretary: its settings and
@@ -40,8 +40,10 @@ import { Secretary } from "./secretary.js";
  * tells the views every change.
  */
 export class MeetingsWorker implements MeetingToolHost {
-    /** The browser profile the secretary attends and signs in with; it holds the sign-ins carried over from the app. */
-    static readonly PROFILE = "default";
+    /** The browser profile the secretary signs in with and attends with an account; it holds the sign-ins carried over from the app. */
+    static readonly ACCOUNT_PROFILE = Secretary.MAP_PROFILES.account;
+    /** The browser profile the secretary attends as a guest, never signed in to Google or Zoom. */
+    static readonly GUEST_PROFILE = Secretary.MAP_PROFILES.guest;
     static readonly QUIT_OUTCOME = "RollRook quit during the meeting";
     static readonly UPCOMING_DAYS = 7;
     static readonly UPCOMING_LIMIT = 24;
@@ -87,14 +89,14 @@ export class MeetingsWorker implements MeetingToolHost {
         host: {
             settings: () => this.settings,
             is_in_meeting: () => this.live !== undefined,
-            launch_browser: () => this.launch_browser(),
-            hide_browser: () => SecretaryWindow.hide(MeetingsWorker.PROFILE),
+            launch_browser: () => this.launch_browser(MeetingsWorker.ACCOUNT_PROFILE),
+            hide_browser: () => SecretaryWindow.hide(MeetingsWorker.ACCOUNT_PROFILE),
             write_settings: () => MeetingStore.write_settings(this.settings),
             save_settings_soon: () => this.save_settings_soon(),
             changed: () => this.changed(),
         },
         browser,
-        profile: MeetingsWorker.PROFILE,
+        profile: MeetingsWorker.ACCOUNT_PROFILE,
     });
 
     /** Load what is kept, listen to RollRook and the views, and set the schedule going. */
@@ -328,16 +330,17 @@ export class MeetingsWorker implements MeetingToolHost {
         }, MeetingsWorker.SAVE_DELAY_MS);
     }
 
-    /** Draw the camera frame into `camera.png`, and show it to a running browser. */
+    /** Draw the camera frame into `camera.png`, and show it to the browsers that run. */
     private render_camera(): Promise<void> {
         this.camera_chain = this.camera_chain.then(async () => {
             const picture = this.picture_version === 0 ? undefined : await MeetingsWorker.load_picture(MeetingStore.PICTURE_PATH);
             const canvas = document.createElement("canvas");
             CameraFrame.draw(canvas, Secretary.initials(this.settings), picture);
             await files.write_bytes(MeetingStore.CAMERA_PATH, await CameraFrame.png(canvas));
-            const status = await browser.status(MeetingsWorker.PROFILE);
-            if (status.is_running) {
-                await browser.set_camera(MeetingStore.CAMERA_PATH, MeetingsWorker.PROFILE);
+            for (const profile of [MeetingsWorker.GUEST_PROFILE, MeetingsWorker.ACCOUNT_PROFILE]) {
+                if ((await browser.status(profile)).is_running) {
+                    await browser.set_camera(MeetingStore.CAMERA_PATH, profile);
+                }
             }
         }).catch((err: unknown) => {
             if (!(err instanceof RollRookError)) {
@@ -387,7 +390,7 @@ export class MeetingsWorker implements MeetingToolHost {
 
     private async read_browser_status(): Promise<void> {
         try {
-            this.is_browser_installed = (await browser.status(MeetingsWorker.PROFILE)).is_installed;
+            this.is_browser_installed = (await browser.status(MeetingsWorker.ACCOUNT_PROFILE)).is_installed;
         } catch (err: unknown) {
             if (!(err instanceof RollRookError)) {
                 throw err;
@@ -450,13 +453,14 @@ export class MeetingsWorker implements MeetingToolHost {
     }
 
     /**
-     * Send the secretary to a meeting; it attends one at a time.
+     * Send the secretary to a meeting; it attends one at a time, as a guest
+     * or with the service's account as the settings say, unless told which.
      *
      * @param link - the meeting
-     * @param options - its title, the calendar event it is for, and who asked
+     * @param options - its title, the calendar event it is for, who asked, and how to join when not as the settings say
      * @returns the meeting as it starts
      */
-    async join(link: MeetingLink, options: { title: string | undefined; requester: MeetingRequester; event_id?: string }): Promise<MeetingRecord> {
+    async join(link: MeetingLink, options: { title: string | undefined; requester: MeetingRequester; event_id?: string; join_mode?: JoinMode }): Promise<MeetingRecord> {
         if (this.live !== undefined) {
             throw new MeetingError(`the secretary is already in ${this.live.title}; it attends one meeting at a time`);
         }
@@ -468,25 +472,28 @@ export class MeetingsWorker implements MeetingToolHost {
         if (!this.is_browser_installed) {
             throw new MeetingError("Google Chrome is not in Applications; the secretary attends in a Chrome of its own");
         }
+        const join_mode = options.join_mode ?? Secretary.join_mode(this.settings, link.platform);
+        const display_name = Secretary.display_name(this.settings);
         const record = MeetingRecords.start({
             link,
             title: options.title ?? MeetingRecords.default_title(link),
             event_id: options.event_id,
             requester: options.requester,
-            secretary_name: Secretary.shown_name(this.settings, link.platform),
+            secretary_name: Secretary.shown_name(this.settings, link.platform, join_mode),
+            join_mode,
             started_at: new Date(),
         });
         await MeetingStore.save(record);
         const folder = MeetingStore.folder(record.id);
         const runner = new MeetingRunner({
             platform: link.platform,
-            url: link.join_url,
+            url: link.join_url_named(display_name),
             selectors,
             hook_source: MeetingRunner.hook_source(hook_text, link.platform, selectors),
             tools_source: tools_text,
-            display_name: Secretary.display_name(this.settings),
+            display_name,
             folder,
-            profile: MeetingsWorker.PROFILE,
+            profile: Secretary.MAP_PROFILES[join_mode],
             admission_limit_ms: MeetingRunner.ADMISSION_LIMIT_MS,
             call_limit_ms: MeetingRunner.CALL_LIMIT_MS,
         }, {
@@ -501,7 +508,7 @@ export class MeetingsWorker implements MeetingToolHost {
         this.speech = new LiveSpeech();
         this.changed();
         this.recording_timer = setInterval(() => this.send_recording(), MeetingsWorker.RECORDING_EVERY_MS);
-        this.attend(record.id, runner).catch((err: unknown) => console.error(err));
+        this.attend(record, runner).catch((err: unknown) => console.error(err));
         return record;
     }
 
@@ -515,12 +522,18 @@ export class MeetingsWorker implements MeetingToolHost {
         this.changed();
     }
 
-    private async attend(meeting_id: string, runner: MeetingRunner): Promise<void> {
+    private async attend(started: MeetingRecord, runner: MeetingRunner): Promise<void> {
+        const meeting_id = started.id;
+        const join_mode = started.join_mode ?? "account";
+        const profile = Secretary.MAP_PROFILES[join_mode];
         let outcome: MeetingRunOutcome;
         try {
-            await this.launch_browser();
-            if (this.accounts.sign_in === undefined) {
-                await SecretaryWindow.hide(MeetingsWorker.PROFILE);
+            await this.launch_browser(profile);
+            if (join_mode === "guest" || this.accounts.sign_in === undefined) {
+                await SecretaryWindow.hide(profile);
+            }
+            if (join_mode === "guest") {
+                await this.sign_out_guest(SecretaryServices.of_platform(started.link.platform));
             }
             outcome = await runner.run();
         } catch (err: unknown) {
@@ -808,8 +821,25 @@ export class MeetingsWorker implements MeetingToolHost {
         this.changed();
     }
 
-    private async launch_browser(): Promise<void> {
+    private async launch_browser(profile: string): Promise<void> {
         await this.camera_chain;
-        await SecretaryWindow.launch(MeetingsWorker.PROFILE, MeetingStore.CAMERA_PATH);
+        await SecretaryWindow.launch(profile, MeetingStore.CAMERA_PATH);
+    }
+
+    /**
+     * Make sure the guest browser is signed in to nothing on the service, so
+     * the meeting shows the secretary's own name: when someone signed in
+     * there with the window shown, that session's cookies go.
+     *
+     * @param service - the service the meeting is on
+     */
+    private async sign_out_guest(service: SecretaryService): Promise<void> {
+        const profile = MeetingsWorker.GUEST_PROFILE;
+        const list_cookies = await browser.cookies({ profile, list_domains: [...SecretaryServices.MAP_SIGN_OUT_DOMAINS[service]] });
+        if (SecretaryServices.state(service, list_cookies) === "signedOut") {
+            return;
+        }
+        const list_doomed = SecretaryServices.cookies_to_sign_out(service, await browser.cookies({ profile }));
+        await browser.delete_cookies(list_doomed.map((cookie: BrowserCookie) => ({ name: cookie.name, domain: cookie.domain })), profile);
     }
 }

@@ -9,6 +9,9 @@ export type SecretaryService = "google" | "zoom";
 /** Whether the secretary's browser is signed in to a service; `expired` when Zoom remembers the account but its session ended. */
 export type SecretarySignInState = "unknown" | "signedOut" | "signedIn" | "expired";
 
+/** How the secretary joins a service's meetings: as a guest under its own name, or with the account signed in to its browser. */
+export type JoinMode = "guest" | "account";
+
 /** How long meetings are kept. */
 export type MeetingRetention = "month" | "quarter" | "year" | "forever";
 
@@ -26,9 +29,10 @@ export interface SecretaryAccount {
     checked_at: Date;
 }
 
-/** The secretary's settings: its name, its accounts as last read, the speech model and how long meetings are kept. */
+/** The secretary's settings: its name, how it joins each service, its accounts as last read, the speech model and how long meetings are kept. */
 export interface MeetingSettings {
     secretary_name: string;
+    map_join_modes: Record<SecretaryService, JoinMode>;
     map_accounts: Partial<Record<SecretaryService, SecretaryAccount>>;
     /** A ready speech-to-text model's id, or undefined for RollRook's default. */
     transcription_model: string | undefined;
@@ -50,6 +54,14 @@ export class SecretaryServices {
         google: "meet",
         zoom: "zoom",
     };
+
+    /**
+     * @param platform - a meeting service
+     * @returns the account it is joined with
+     */
+    static of_platform(platform: MeetingPlatform): SecretaryService {
+        return platform === "meet" ? "google" : "zoom";
+    }
 
     static readonly MAP_SIGN_IN_URLS: Readonly<Record<SecretaryService, string>> = {
         google: "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F",
@@ -224,6 +236,23 @@ export class Secretary {
 
     static readonly NAME_LENGTH_MAX = 40;
 
+    static readonly LIST_JOIN_MODES: readonly JoinMode[] = ["guest", "account"];
+
+    static readonly MAP_JOIN_MODE_TITLES: Readonly<Record<JoinMode, string>> = {
+        guest: "Join as Guest",
+        account: "Join with Account",
+    };
+
+    /**
+     * The browser profile each way of joining runs in: guests in one that is
+     * never signed in to Google or Zoom, accounts in the one they sign in to,
+     * which holds the sign-ins carried over from the native app.
+     */
+    static readonly MAP_PROFILES: Readonly<Record<JoinMode, string>> = {
+        guest: "guest",
+        account: "default",
+    };
+
     static readonly LIST_RETENTIONS: readonly MeetingRetention[] = ["month", "quarter", "year", "forever"];
 
     static readonly MAP_RETENTION_TITLES: Readonly<Record<MeetingRetention, string>> = {
@@ -248,6 +277,7 @@ export class Secretary {
     static initial(): MeetingSettings {
         return {
             secretary_name: "",
+            map_join_modes: { google: "guest", zoom: "guest" },
             map_accounts: {},
             transcription_model: undefined,
             retention: "quarter",
@@ -288,16 +318,27 @@ export class Secretary {
     }
 
     /**
-     * The name a service shows the secretary under: Meet shows the signed-in
-     * Google account's, Zoom the name it types on its join page.
+     * @param settings - the settings
+     * @param platform - a meeting service
+     * @returns how the secretary joins its meetings
+     */
+    static join_mode(settings: MeetingSettings, platform: MeetingPlatform): JoinMode {
+        return settings.map_join_modes[SecretaryServices.of_platform(platform)];
+    }
+
+    /**
+     * The name a service shows the secretary under: as a guest, the name it
+     * types; with an account, on Meet the signed-in Google account's and on
+     * Zoom the name it types on its join page.
      *
      * @param settings - the settings
      * @param platform - the service
+     * @param mode - how it joins
      * @returns the name
      */
-    static shown_name(settings: MeetingSettings, platform: MeetingPlatform): string {
+    static shown_name(settings: MeetingSettings, platform: MeetingPlatform, mode: JoinMode): string {
         const account = settings.map_accounts.google;
-        if (platform === "meet" && account !== undefined && account.state === "signedIn" && account.name !== "") {
+        if (mode === "account" && platform === "meet" && account !== undefined && account.state === "signedIn" && account.name !== "") {
             return account.name;
         }
         return Secretary.display_name(settings);
@@ -384,6 +425,12 @@ export class Secretary {
             return settings;
         }
         settings.secretary_name = MeetingJson.text(raw["secretary_name"]);
+        const map_modes = raw["join_modes"];
+        if (Wire.is_record(map_modes)) {
+            for (const service of SecretaryServices.LIST_SERVICES) {
+                settings.map_join_modes[service] = Secretary.LIST_JOIN_MODES.find((candidate: JoinMode) => candidate === map_modes[service]) ?? "guest";
+            }
+        }
         const map_raw = raw["accounts"];
         if (Wire.is_record(map_raw)) {
             for (const service of SecretaryServices.LIST_SERVICES) {
@@ -417,6 +464,7 @@ export class Secretary {
         }
         const map_settings: JsonObject = {
             secretary_name: settings.secretary_name,
+            join_modes: { ...settings.map_join_modes },
             accounts: map_accounts,
             retention: settings.retention,
         };

@@ -62,6 +62,16 @@ describe("meeting links", () => {
         expect(MeetingLink.parse("https://notzoom.us/j/81234567890")).toBeUndefined();
     });
 
+    test("Zoom's web client gets the secretary's name in its address; Meet's link stays as it is", () => {
+        const zoom = link("https://us02web.zoom.us/j/81234567890?pwd=Secret.1");
+        expect(zoom.join_url_named("Ada Lovelace")).toBe("https://app.zoom.us/wc/join/81234567890?pwd=Secret.1&uname=Ada+Lovelace");
+        expect(zoom.join_url_named(" ")).toBe(zoom.join_url);
+        const meet = link("https://meet.google.com/abc-defg-hij");
+        expect(meet.join_url_named("Ada")).toBe(meet.join_url);
+        const desktop_only = link("https://zoom.us/my/81234567890");
+        expect(desktop_only.join_url_named("Ada")).toBe(desktop_only.join_url);
+    });
+
     test("joinable links are found in text, each meeting once", () => {
         const text = [
             "Join: https://meet.google.com/abc-defg-hij. Or dial in.",
@@ -104,6 +114,22 @@ describe("meeting records", () => {
         expect(MeetingRecords.duration(record, new Date(8.64e15))).toBe(90);
         expect(MeetingRecords.is_live("waiting")).toBe(true);
         expect(MeetingRecords.is_live("ended")).toBe(false);
+    });
+
+    test("a meeting keeps whether it joined as a guest; older ones say nothing", () => {
+        const meet = link("https://meet.google.com/abc-defg-hij");
+        const record = MeetingRecords.start({
+            link: meet,
+            title: "Standup",
+            event_id: undefined,
+            requester: "user",
+            secretary_name: "Ada",
+            join_mode: "guest",
+            started_at: new Date(1_796_500_000_000),
+        });
+        const decoded = MeetingRecords.decode(JSON.parse(JSON.stringify(MeetingRecords.encode(record))));
+        expect(decoded.join_mode).toBe("guest");
+        expect(MeetingRecords.decode({ ...MeetingRecords.encode(record), join_mode: undefined }).join_mode).toBeUndefined();
     });
 
     test("a native meeting.json decodes and writes back the same", () => {
@@ -174,13 +200,25 @@ describe("the secretary", () => {
         expect(Secretary.is_named(settings)).toBe(true);
     });
 
-    test("Meet shows the signed-in account's name and Zoom the secretary's", () => {
+    test("it joins both services as a guest unless set to join with the account", () => {
+        const settings = Secretary.initial();
+        expect(settings.map_join_modes).toEqual({ google: "guest", zoom: "guest" });
+        expect(Secretary.join_mode(settings, "meet")).toBe("guest");
+        settings.map_join_modes.zoom = "account";
+        expect(Secretary.join_mode(settings, "zoom")).toBe("account");
+        expect(Secretary.join_mode(settings, "meet")).toBe("guest");
+        expect(Secretary.MAP_PROFILES).toEqual({ guest: "guest", account: "default" });
+        expect(Secretary.decode({ join_modes: { google: "account", zoom: "nonsense" } }).map_join_modes).toEqual({ google: "account", zoom: "guest" });
+    });
+
+    test("a guest shows the secretary's name; with an account Meet shows the account's and Zoom the secretary's", () => {
         const settings = Secretary.initial();
         settings.secretary_name = "Ada";
-        expect(Secretary.shown_name(settings, "meet")).toBe("Ada");
+        expect(Secretary.shown_name(settings, "meet", "account")).toBe("Ada");
         settings.map_accounts.google = account("Ada Bot", "ada@example.com");
-        expect(Secretary.shown_name(settings, "meet")).toBe("Ada Bot");
-        expect(Secretary.shown_name(settings, "zoom")).toBe("Ada");
+        expect(Secretary.shown_name(settings, "meet", "account")).toBe("Ada Bot");
+        expect(Secretary.shown_name(settings, "meet", "guest")).toBe("Ada");
+        expect(Secretary.shown_name(settings, "zoom", "account")).toBe("Ada");
         expect(Secretary.shows_another_name(settings.map_accounts.google, "Ada")).toBe(true);
         expect(Secretary.shows_another_name(settings.map_accounts.google, "ada  bot")).toBe(false);
     });
@@ -210,9 +248,10 @@ describe("the secretary", () => {
         settings.secretary_name = "Ada";
         settings.retention = "year";
         settings.transcription_model = "whisper-base";
+        settings.map_join_modes.google = "account";
         settings.map_accounts.google = { ...account("Ada Bot", "ada@example.com"), checked_at: new Date("2026-12-01T00:00:00Z") };
         const json = Secretary.encode(settings);
-        expect(json).toMatchObject({ secretary_name: "Ada", retention: "year", accounts: { google: { checkedAt: "2026-12-01T00:00:00Z" } } });
+        expect(json).toMatchObject({ secretary_name: "Ada", retention: "year", join_modes: { google: "account", zoom: "guest" }, accounts: { google: { checkedAt: "2026-12-01T00:00:00Z" } } });
         expect(Secretary.decode(JSON.parse(JSON.stringify(json)))).toEqual(settings);
         expect(Secretary.decode({})).toEqual(Secretary.initial());
         expect(Secretary.decode("not settings")).toEqual(Secretary.initial());

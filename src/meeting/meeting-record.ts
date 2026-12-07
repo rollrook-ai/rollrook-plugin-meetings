@@ -3,6 +3,8 @@ import type { JsonObject } from "@rollrook-ai/sdk";
 import { MeetingError } from "./meeting-error.js";
 import { MeetingJson } from "./meeting-json.js";
 import { MeetingLink } from "./meeting-link.js";
+import type { JoinMode } from "./secretary.js";
+import { Secretary } from "./secretary.js";
 
 /** Where the secretary is with a meeting. */
 export type MeetingPhase = "joining" | "waiting" | "in_call" | "leaving" | "ended" | "failed";
@@ -23,6 +25,8 @@ export interface MeetingRecord {
     requester: MeetingRequester;
     /** The name the meeting showed it under. */
     secretary_name: string;
+    /** Whether it joined as a guest or with the service's account; undefined for meetings from before it could join as a guest. */
+    join_mode: JoinMode | undefined;
     phase: MeetingPhase;
     started_at: Date;
     joined_at: Date | undefined;
@@ -87,7 +91,7 @@ export class MeetingRecords {
     }
 
     /**
-     * @param options - the meeting's link, title, event, who sent it, the name shown and when
+     * @param options - the meeting's link, title, event, who sent it, the name shown, how it joins and when
      * @returns a meeting just set off to
      */
     static start(options: {
@@ -96,6 +100,7 @@ export class MeetingRecords {
         event_id: string | undefined;
         requester: MeetingRequester;
         secretary_name: string;
+        join_mode?: JoinMode;
         started_at: Date;
     }): MeetingRecord {
         return {
@@ -105,6 +110,7 @@ export class MeetingRecords {
             event_id: options.event_id,
             requester: options.requester,
             secretary_name: options.secretary_name,
+            join_mode: options.join_mode,
             phase: "joining",
             started_at: options.started_at,
             joined_at: undefined,
@@ -171,6 +177,7 @@ export class MeetingRecords {
             event_id: MeetingJson.optional_text(raw["event_id"]),
             requester: requester ?? "user",
             secretary_name: MeetingJson.text(raw["secretary_name"]),
+            join_mode: Secretary.LIST_JOIN_MODES.find((candidate: JoinMode) => candidate === raw["join_mode"]),
             phase: phase ?? "ended",
             started_at,
             joined_at: MeetingJson.read_date(raw["joined_at"]),
@@ -200,6 +207,9 @@ export class MeetingRecords {
         };
         if (record.event_id !== undefined) {
             map_fields["event_id"] = record.event_id;
+        }
+        if (record.join_mode !== undefined) {
+            map_fields["join_mode"] = record.join_mode;
         }
         if (record.joined_at !== undefined) {
             map_fields["joined_at"] = MeetingJson.date(record.joined_at);

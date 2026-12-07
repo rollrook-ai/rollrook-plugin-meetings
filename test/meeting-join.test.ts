@@ -174,4 +174,20 @@ describe("joining Zoom's web client over its fixture pages", () => {
         expect(run.files.steps("join_computer_audio").length).toBe(1);
         expect(run.files.steps("call_mic_muted").length).toBe(1);
     }, TEST_LIMIT_MS);
+
+    test("leaves the name alone when the address filled it in", async () => {
+        const run = new FixtureRun({
+            platform: "zoom",
+            first_page: `zoom-prejoin.html?uname=${encodeURIComponent(SECRETARY)}`,
+            on_phase: (phase: MeetingPhase, current: FixtureRun) => {
+                if (phase === "waiting") {
+                    current.runner.request_leave();
+                }
+            },
+        });
+        await run.run();
+        expect(run.files.steps("name_ready").length).toBe(1);
+        expect(run.files.steps("fill_name").length).toBe(0);
+        expect(await run.joined_name()).toBe(SECRETARY);
+    }, TEST_LIMIT_MS);
 });

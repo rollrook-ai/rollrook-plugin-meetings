@@ -112,7 +112,7 @@ describe("the assistant's tools", () => {
         host.live = past("Standup", new Date());
         host.recording = { ...MeetingsSync.empty_recording(), list_speaking_names: ["Mia"] };
         const status = await new MeetingTools(host).run("status", {});
-        expect(status).toMatchObject({ secretary: "Secretary", google: "signedIn", zoom: "unknown", transcription_model: "Whisper Base" });
+        expect(status).toMatchObject({ secretary: "Secretary", google: "signedIn", zoom: "unknown", joins: { google: "guest", zoom: "guest" }, transcription_model: "Whisper Base" });
         expect(status["meeting"]).toMatchObject({ title: "Standup", service: "Google Meet", speaking: ["Mia"] });
     });
 

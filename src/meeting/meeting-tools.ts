@@ -207,6 +207,7 @@ export class MeetingTools {
             secretary: Secretary.display_name(settings),
             google: state("google"),
             zoom: state("zoom"),
+            joins: { ...settings.map_join_modes },
             transcription_model: this.host.transcription_model_title() ?? null,
             meeting,
         };
