@@ -34,7 +34,7 @@ class FakeBrowser implements SecretaryBrowser {
     private next_page = 0;
 
     async status(): Promise<BrowserStatus> {
-        return { is_installed: true, is_running: this.is_running };
+        return { is_installed: true, is_running: this.is_running, is_hidden: false };
     }
 
     async open(url: string, options: { profile?: string; is_background?: boolean } = {}): Promise<string> {
