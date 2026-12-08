@@ -1,5 +1,6 @@
 import { MeetingLink } from "../meeting/meeting-link.js";
 import { MeetingIndex } from "../meeting/meeting-index.js";
+import { MeetingJson } from "../meeting/meeting-json.js";
 import type { MeetingRecord } from "../meeting/meeting-record.js";
 import { MeetingRecords } from "../meeting/meeting-record.js";
 import type { MeetingsState, UpcomingEvent } from "../meeting/meetings-sync.js";
@@ -10,6 +11,7 @@ import { Dom } from "./dom.js";
 import { Icons } from "./icons.js";
 import { Marks } from "./marks.js";
 import { MeetingFormat } from "./meeting-format.js";
+import type { MeetingStatus } from "./meeting-format.js";
 import { Menu } from "./menu.js";
 
 /** What the list asks of the page. */
@@ -25,11 +27,19 @@ export interface MeetingListHost {
 /**
  * The column at the left of the page: a field to send the secretary to a
  * meeting by its link, the meeting it is in now, the calendar's meetings
- * ahead it can be invited to, and the meetings it attended or the user
- * added by hand, found by title, index or attendee.
+ * ahead it can be invited to, and the past meetings, each labelled with
+ * how it went (recorded, minutes pasted, did not join, not attended),
+ * found by title, index or attendee.
  */
 export class MeetingList {
     static readonly UPCOMING_SHOWN = 5;
+
+    static readonly MAP_STATUS_ICONS: Readonly<Record<MeetingStatus, string>> = {
+        recorded: Icons.VIDEO,
+        minutes: Icons.NOTEBOOK,
+        failed: Icons.FAILED,
+        not_attended: Icons.CIRCLE_DASHED,
+    };
 
     readonly element = Dom.element("aside", "list-column");
     private readonly field = Dom.element("input", "join-field");
@@ -195,16 +205,23 @@ export class MeetingList {
         const row = this.row(record.id, "list-row");
         const button = this.row_button(row, record.id);
         const is_working = record.transcript_state === "working" || record.summary_state === "working";
-        const icon = Dom.icon(record.phase === "failed" ? Icons.FAILED : record.origin === "manual" ? Icons.NOTEBOOK : Icons.VIDEO, "row-icon");
+        const status = MeetingFormat.status(record);
+        const icon = Dom.icon(MeetingList.MAP_STATUS_ICONS[status], `row-icon is-${status.replace("_", "-")}`);
         if (record.origin === "manual") {
             icon.title = MeetingRecords.MANUAL_TITLE;
+        } else if (record.origin === "calendar") {
+            icon.title = "From the calendar";
         }
         if (is_working) {
             icon.classList.add("is-working");
             icon.title = record.transcript_state === "working" ? "Transcribing" : "Writing the minutes";
         }
         const detail = [record.index, MeetingFormat.row_detail(record, now)].filter((part: string | undefined) => part !== undefined).join(MeetingFormat.SEPARATOR);
-        button.replaceChildren(icon, MeetingList.texts(record.title, detail));
+        const texts = Dom.element("span", "row-texts");
+        const detail_line = Dom.element("span", "row-detail-line");
+        detail_line.append(MeetingList.status_label(status), Dom.element("span", "row-detail", detail));
+        texts.append(Dom.element("span", "row-title", record.title), detail_line);
+        button.replaceChildren(icon, texts);
         button.oncontextmenu = (event: MouseEvent) => {
             event.preventDefault();
             Menu.open({ x: event.clientX, y: event.clientY }, [
@@ -226,6 +243,14 @@ export class MeetingList {
         return row;
     }
 
+    /**
+     * @param status - how a meeting went
+     * @returns its label at the row's end
+     */
+    static status_label(status: MeetingStatus): HTMLElement {
+        return Dom.element("span", `status-label is-${status.replace("_", "-")}`, MeetingFormat.MAP_STATUS_TITLES[status]);
+    }
+
     private row_button(row: HTMLElement, meeting_id: string): HTMLButtonElement {
         const button = Dom.element("button", "row-button");
         button.type = "button";
@@ -237,12 +262,13 @@ export class MeetingList {
     }
 
     private upcoming_rows(state: MeetingsState, now: Date): HTMLElement[] {
-        const set_invited = new Set(state.list_scheduled.map((join: ScheduledJoin) => join.event_id));
+        const key = (event_id: string, starts_at: Date): string => `${event_id}@${starts_at.getTime()}`;
+        const set_invited = new Set(state.list_scheduled.map((join: ScheduledJoin) => key(join.event_id, join.starts_at)));
         const list_events = state.list_upcoming;
         const list_shown = this.is_upcoming_open ? list_events : list_events.slice(0, MeetingList.UPCOMING_SHOWN);
-        const list_rows = list_shown.map((event: UpcomingEvent) => this.upcoming_row(event, set_invited.has(event.event_id), state, now));
+        const list_rows = list_shown.map((event: UpcomingEvent) => this.upcoming_row(event, set_invited.has(key(event.event_id, event.starts_at)), state, now));
         for (const join of state.list_scheduled) {
-            if (!list_events.some((event: UpcomingEvent) => event.event_id === join.event_id)) {
+            if (!list_events.some((event: UpcomingEvent) => key(event.event_id, event.starts_at) === key(join.event_id, join.starts_at))) {
                 list_rows.push(this.upcoming_row({ ...join, calendar: "" }, true, state, now));
             }
         }
@@ -259,7 +285,7 @@ export class MeetingList {
     }
 
     private upcoming_row(event: UpcomingEvent, is_invited: boolean, state: MeetingsState, now: Date): HTMLElement {
-        const row = this.row(`upcoming:${event.event_id}`, `list-row upcoming-row${is_invited ? " is-invited" : ""}`);
+        const row = this.row(`upcoming:${event.event_id}@${event.starts_at.getTime()}`, `list-row upcoming-row${is_invited ? " is-invited" : ""}`);
         const name = Secretary.display_name(state.settings);
         const icon = Dom.icon(is_invited ? Icons.CALENDAR_CHECK : Icons.CALENDAR, "row-icon");
         const detail = [MeetingFormat.ahead(event.starts_at, now), event.link.platform_title].join(MeetingFormat.SEPARATOR);
@@ -272,13 +298,13 @@ export class MeetingList {
             invite.title = `${name} joins when it starts. Click to cancel.`;
             invite.setAttribute("aria-label", `Cancel ${name}'s invitation to ${event.title}`);
             invite.addEventListener("click", () => {
-                this.host.client.send({ type: "cancel_invite", event_id: event.event_id }).catch((err: unknown) => console.error(err));
+                this.host.client.send({ type: "cancel_invite", event_id: event.event_id, starts_at: MeetingJson.date(event.starts_at) }).catch((err: unknown) => console.error(err));
             });
         } else {
             invite.append(Dom.element("span", "invite-label", "Invite"));
             invite.title = `Send ${name} to ${event.title} when it starts`;
             invite.addEventListener("click", () => {
-                this.host.client.send({ type: "invite", event_id: event.event_id }).catch((err: unknown) => console.error(err));
+                this.host.client.send({ type: "invite", event_id: event.event_id, starts_at: MeetingJson.date(event.starts_at) }).catch((err: unknown) => console.error(err));
             });
         }
         content.append(invite);

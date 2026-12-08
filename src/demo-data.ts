@@ -1,5 +1,5 @@
-import { files, storage } from "@rollrook-ai/sdk";
-import type { JsonObject } from "@rollrook-ai/sdk";
+import { calendar, files, storage } from "@rollrook-ai/sdk";
+import type { CalendarEvent, JsonObject } from "@rollrook-ai/sdk";
 import type { MeetingSpeaker } from "./processing/meeting-attribution.js";
 import { MeetingSummary } from "./processing/meeting-summary.js";
 import { MeetingTranscript } from "./processing/meeting-transcript.js";
@@ -14,11 +14,14 @@ import type { MeetingsWorker } from "./meeting/meetings-worker.js";
 import { Secretary } from "./meeting/secretary.js";
 
 /**
- * Made-up meetings for the dev server and the README's screenshots: four
- * past meetings, one with its transcript, minutes and notes, one a guest
- * was refused, and one added by hand with pasted minutes, written into the mock host's data folder; and, when asked, a
- * live meeting with people speaking in turn, or one the secretary is
- * still getting into.
+ * Made-up meetings for the dev server, the tests and the README's
+ * screenshots: four past meetings, one with its transcript, minutes and
+ * notes, one a guest was refused, and one added by hand with pasted
+ * minutes, written into the mock host's data folder; calendar events with
+ * meeting links nobody sent the secretary to (a daily Zoom review on an
+ * Exchange calendar, a Google Meet sync on a Google calendar, a Teams
+ * call); and, when asked, a live meeting with people speaking in turn, or
+ * one the secretary is still getting into.
  */
 export class DemoData {
     /** The `localStorage` key that asks for a live meeting in the demo: `1` in the call, else the phase it is in. */
@@ -54,6 +57,15 @@ export class DemoData {
         "> Revisit the hiring line once the forecast is in.",
     ].join("\n");
     static readonly MANUAL_NOTES = "Ask Priya whether the forecast includes the **support contract** renewal.";
+    /** The daily review's id: Exchange gives every occurrence of a recurring event the same one. */
+    static readonly REVIEW_EVENT_ID = "59BD3BC2-3713-4402-A5C5-626703F991CF:D9CD9601-5C12-4422-99A5-C94468EC1DCC";
+    static readonly REVIEW_EVENT_LINK = "https://us06web.zoom.us/j/84512345678?pwd=bWFyc2tlcm5lbA";
+    static readonly SYNC_EVENT_ID = "A7436E85-A897-4BFF-A6C9-89AD90782B29:4p7surv8o80ak5phi4j74jab2l@google.com";
+    static readonly SYNC_EVENT_LINK = "https://meet.google.com/qzv-mpjk-tre";
+    static readonly TEAMS_EVENT_ID = "C1F0A4D2-8E7B-4C55-9D0E-3B1A6F2E9C47:040000008200E00074C5B7101A82E008";
+    static readonly TEAMS_EVENT_LINK = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_NzQ4ZGM2YTct%40thread.v2/0?context=%7b%7d";
+    /** How many days back the daily review recurs, today among them. */
+    static readonly REVIEW_DAYS = 3;
 
     /**
      * @param now - the demo's moment
@@ -78,6 +90,95 @@ export class DemoData {
         await MeetingStore.write_pasted_minutes(DemoData.MANUAL_ID, DemoData.PASTED_MINUTES);
         await MeetingStore.write_notes(DemoData.MANUAL_ID, DemoData.MANUAL_NOTES);
         await storage.set(DemoData.SEEDED_KEY, true);
+    }
+
+    /**
+     * Calendar events with meeting links the secretary was not sent to, as
+     * the Mac's calendars give them: "Mars Kernel Opt Review", a daily Zoom
+     * review 8:30 to 9:30 on an Exchange calendar, today and the days
+     * before; "Simulator Sync", a Google Meet 10:30 to 11:30 today on a
+     * Google calendar; and a Teams call yesterday afternoon.
+     *
+     * @param now - the moment the events are placed around
+     * @returns the events, by start
+     */
+    static calendar_events(now: Date): CalendarEvent[] {
+        const at = (day_offset: number, hour: number, minute: number): string => {
+            const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day_offset, hour, minute);
+            return date.toISOString();
+        };
+        const list_events: CalendarEvent[] = [];
+        for (let day_offset = 1 - DemoData.REVIEW_DAYS; day_offset <= 0; day_offset += 1) {
+            list_events.push({
+                id: DemoData.REVIEW_EVENT_ID,
+                title: "Mars Kernel Opt Review",
+                start: at(day_offset, 8, 30),
+                end: at(day_offset, 9, 30),
+                is_all_day: false,
+                calendar: "Calendar",
+                calendar_color: "#1d6fd6",
+                location: "Zoom",
+                notes: `Join Zoom Meeting\n${DemoData.REVIEW_EVENT_LINK}\nMeeting ID: 845 1234 5678`,
+                url: "",
+                organizer: "Wei Zhang",
+                list_attendees: [
+                    { name: "Wei Zhang", address: "wei.zhang@example.com", status: "accepted" },
+                    { name: "Lena Ortiz", address: "lena.ortiz@example.com", status: "accepted" },
+                    { name: "", address: "kernel-team@example.com", status: "unknown" },
+                ],
+                is_recurring: true,
+            });
+        }
+        list_events.push(
+            {
+                id: DemoData.TEAMS_EVENT_ID,
+                title: "Vendor check-in",
+                start: at(-1, 16, 0),
+                end: at(-1, 16, 30),
+                is_all_day: false,
+                calendar: "Calendar",
+                calendar_color: "#1d6fd6",
+                location: "Microsoft Teams Meeting",
+                notes: `Join the meeting now ${DemoData.TEAMS_EVENT_LINK}`,
+                url: "",
+                organizer: "Omar Haddad",
+                list_attendees: [{ name: "Omar Haddad", address: "omar@example.net", status: "accepted" }],
+                is_recurring: false,
+            },
+            {
+                id: DemoData.SYNC_EVENT_ID,
+                title: "Simulator Sync",
+                start: at(0, 10, 30),
+                end: at(0, 11, 30),
+                is_all_day: false,
+                calendar: "Work",
+                calendar_color: "#0b8043",
+                location: "",
+                notes: `Join with Google Meet: ${DemoData.SYNC_EVENT_LINK}`,
+                url: DemoData.SYNC_EVENT_LINK,
+                organizer: "Ravi Menon",
+                list_attendees: [
+                    { name: "Ravi Menon", address: "ravi.menon@example.com", status: "accepted" },
+                    { name: "Ana Silva", address: "ana.silva@example.com", status: "tentative" },
+                ],
+                is_recurring: false,
+            },
+        );
+        return list_events.sort((first: CalendarEvent, second: CalendarEvent) => first.start.localeCompare(second.start));
+    }
+
+    /**
+     * The mock host's calendar with the demo's events among its own.
+     *
+     * @param start - the span's start
+     * @param end - the span's end
+     * @returns the events that overlap the span, by start
+     */
+    static async read_events(start: Date, end: Date): Promise<CalendarEvent[]> {
+        const list_demo = DemoData.calendar_events(new Date()).filter((event: CalendarEvent) =>
+            new Date(event.end).getTime() > start.getTime() && new Date(event.start).getTime() < end.getTime());
+        return [...await calendar.events(start, end), ...list_demo]
+            .sort((first: CalendarEvent, second: CalendarEvent) => new Date(first.start).getTime() - new Date(second.start).getTime());
     }
 
     /**

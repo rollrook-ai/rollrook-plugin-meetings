@@ -175,6 +175,55 @@ html[data-rr-scheme="dark"] button.row-button.is-selected {
     white-space: nowrap;
 }
 
+.row-detail-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-top: 2px;
+}
+
+.row-detail-line .status-label {
+    padding: 0 6px;
+    line-height: 15px;
+}
+
+.status-label {
+    flex: none;
+    padding: 1px 7px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    color: var(--rr-text);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    white-space: nowrap;
+    transition: background-color 160ms var(--rr-ease), border-color 160ms var(--rr-ease);
+}
+
+.status-label.is-recorded {
+    background: var(--rr-accent);
+    color: var(--rr-on-accent);
+}
+
+.status-label.is-minutes {
+    background: var(--ink-fill);
+}
+
+.status-label.is-failed {
+    border-color: color-mix(in srgb, var(--rr-text) 55%, transparent);
+}
+
+.status-label.is-not-attended {
+    border-color: color-mix(in srgb, var(--rr-text) 40%, transparent);
+    border-style: dashed;
+}
+
+.row-icon.is-recorded,
+.row-icon.is-minutes {
+    color: var(--rr-text);
+}
+
 .upcoming-row .row-content {
     position: relative;
     border-radius: 9px;
@@ -1522,6 +1571,10 @@ input.form-field,
 select.form-field {
     height: 30px;
     border-radius: 8px;
+}
+
+input.form-field.is-invalid {
+    border-color: color-mix(in srgb, var(--stop) 70%, transparent);
 }
 
 .attendee-box {

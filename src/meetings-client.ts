@@ -219,10 +219,13 @@ export class MeetingsClient {
     }
 
     private async read_event(record: MeetingRecord): Promise<void> {
-        const start = record.started_at.getTime();
+        const start = (record.occurrence_start ?? record.started_at).getTime();
         try {
             const list_events = await calendar.events(new Date(start - MeetingsClient.DAY_MS), new Date(start + MeetingsClient.DAY_MS));
-            this.map_events.set(record.id, list_events.find((event: CalendarEvent) => event.id === record.event_id) ?? null);
+            const list_same = list_events.filter((event: CalendarEvent) => event.id === record.event_id);
+            const occurrence_start = record.occurrence_start?.getTime();
+            const occurrence = list_same.find((event: CalendarEvent) => new Date(event.start).getTime() === occurrence_start);
+            this.map_events.set(record.id, occurrence ?? list_same[0] ?? null);
         } catch (err: unknown) {
             if (!(err instanceof RollRookError)) {
                 throw err;

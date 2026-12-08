@@ -2,6 +2,7 @@ import { assets, calendar, ui } from "@rollrook-ai/sdk";
 import type { CalendarAttendee, CalendarEvent, Person } from "@rollrook-ai/sdk";
 import type { MeetingSummary, SummaryAction, SummaryTopic } from "../processing/meeting-summary.js";
 import type { MeetingTranscript, SpeakerTurn } from "../processing/meeting-transcript.js";
+import { MeetingJson } from "../meeting/meeting-json.js";
 import type { MeetingRecord, MeetingRequester } from "../meeting/meeting-record.js";
 import { MeetingRecords } from "../meeting/meeting-record.js";
 import type { MeetingsState } from "../meeting/meetings-sync.js";
@@ -11,6 +12,7 @@ import { Dom } from "./dom.js";
 import { Icons } from "./icons.js";
 import { Marks } from "./marks.js";
 import { MeetingFormat } from "./meeting-format.js";
+import { MeetingList } from "./meeting-list.js";
 import { Menu } from "./menu.js";
 import { NotesEditor } from "./notes-editor.js";
 import { PastedMinutes } from "./pasted-minutes.js";
@@ -38,6 +40,9 @@ export class MeetingDetail {
     };
     static readonly COPIED_MS = 1600;
     static readonly ASSISTANT_SOURCE = "By the assistant";
+    /** How long before a meeting starts the secretary may be sent from its page. */
+    static readonly SEND_EARLY_MS = 15 * 60 * 1000;
+    static readonly CALENDAR_TITLE = "From the calendar";
 
     readonly element = Dom.element("div", "detail-view");
     private readonly scroller = Dom.element("div", "detail-scroller");
@@ -147,7 +152,11 @@ export class MeetingDetail {
         const header = Dom.element("header", "detail-header");
         const texts = Dom.element("div", "detail-heading");
         const title = Dom.element("h1", "detail-title", record.title);
-        texts.append(title, Dom.element("div", "detail-metadata", MeetingFormat.metadata(record, new Date())), this.ids(record));
+        const ids = this.ids(record);
+        if (!MeetingRecords.is_live(record.phase)) {
+            ids.prepend(MeetingList.status_label(MeetingFormat.status(record)));
+        }
+        texts.append(title, Dom.element("div", "detail-metadata", MeetingFormat.metadata(record, new Date())), ids);
         const state = this.client.state;
         if (record.phase === "failed" && record.refusal !== undefined && state !== undefined) {
             texts.append(this.refusal(record, state));
@@ -157,6 +166,10 @@ export class MeetingDetail {
             texts.append(outcome);
         }
         header.append(texts);
+        const send = state === undefined ? undefined : this.send_button(record, state);
+        if (send !== undefined) {
+            header.append(send);
+        }
         if (event !== undefined) {
             const open = Dom.element("button", "quiet-button");
             open.type = "button";
@@ -194,6 +207,44 @@ export class MeetingDetail {
         });
         header.append(more);
         return header;
+    }
+
+    /**
+     * For a meeting nobody sent the secretary to that is on now and that it
+     * can join: a button to send it, which goes on as this same meeting.
+     */
+    private send_button(record: MeetingRecord, state: MeetingsState): HTMLElement | undefined {
+        const link = record.link;
+        const now = Date.now();
+        const start = (record.occurrence_start ?? record.started_at).getTime();
+        const end = record.ended_at?.getTime() ?? start;
+        if (
+            !MeetingRecords.is_unattended(record)
+            || link === undefined
+            || !link.is_joinable
+            || now < start - MeetingDetail.SEND_EARLY_MS
+            || now >= end
+        ) {
+            return undefined;
+        }
+        const name = Secretary.display_name(state.settings);
+        const send = Dom.element("button", "rr-primary", `Send ${name}`);
+        send.type = "button";
+        send.disabled = state.live !== undefined;
+        send.title = state.live === undefined
+            ? `${name} joins ${record.title} now and records it here`
+            : `${name} is in ${state.live.title}; it attends one meeting at a time`;
+        send.addEventListener("click", () => {
+            send.disabled = true;
+            this.client.send({
+                type: "join",
+                link: link.url,
+                title: record.title,
+                ...(record.event_id === undefined ? {} : { event_id: record.event_id }),
+                ...(record.occurrence_start === undefined ? {} : { occurrence_start: MeetingJson.date(record.occurrence_start) }),
+            }).catch((err: unknown) => console.error(err));
+        });
+        return send;
     }
 
     /**
@@ -344,11 +395,11 @@ export class MeetingDetail {
         list_upper.push(this.facts(record, transcript, event));
         const list_participants = this.participants(record, transcript, event);
         if (list_participants.length > 0) {
-            list_lower.push(this.section(record.origin === "manual" ? "Attendees" : "Participants", this.participant_rows(list_participants)));
+            list_lower.push(this.section(MeetingRecords.is_unattended(record) ? "Attendees" : "Participants", this.participant_rows(list_participants)));
         }
         if (transcript !== undefined && transcript.list_lines.length > 0) {
             list_lower.push(this.section("Conversation", [this.timeline(transcript, list_participants)]));
-        } else if (documents !== undefined && record.origin !== "manual") {
+        } else if (documents !== undefined && !MeetingRecords.is_unattended(record)) {
             list_lower.push(MeetingDetail.empty(record, transcript));
         }
         return { list_upper, list_lower };
@@ -374,9 +425,11 @@ export class MeetingDetail {
         }
         if (record.link !== undefined) {
             list_facts.push(["Where", `${record.link.platform_title} ${record.link.code}`]);
+        }
+        if (record.origin === "secretary") {
             list_facts.push(["Asked by", MeetingDetail.MAP_REQUESTERS[record.requester]]);
         } else {
-            list_facts.push(["Kept", MeetingRecords.MANUAL_TITLE]);
+            list_facts.push(["Kept", record.origin === "manual" ? MeetingRecords.MANUAL_TITLE : MeetingDetail.CALENDAR_TITLE]);
         }
         if (event !== undefined && event.calendar !== "") {
             list_facts.push(["Calendar", event.calendar]);

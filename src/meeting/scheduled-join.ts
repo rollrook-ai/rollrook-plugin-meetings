@@ -59,6 +59,15 @@ export class ScheduledJoins {
     }
 
     /**
+     * @param first - an invitation
+     * @param second - another
+     * @returns whether both are to the same occurrence of the same event
+     */
+    static is_same(first: ScheduledJoin, second: ScheduledJoin): boolean {
+        return first.event_id === second.event_id && first.starts_at.getTime() === second.starts_at.getTime();
+    }
+
+    /**
      * @param list_joins - invitations
      * @param date - the moment
      * @returns those not past, soonest first

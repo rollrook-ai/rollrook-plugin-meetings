@@ -7,6 +7,8 @@ import { ProcessingError } from "../processing/processing-error.js";
 import hook_text from "../assets/hook.js?raw";
 import tools_text from "../assets/page-tools.js?raw";
 import selectors_json from "../assets/selectors.json";
+import { CalendarMeetings } from "./calendar-meetings.js";
+import type { CalendarOccurrence } from "./calendar-meetings.js";
 import { CameraFrame } from "./camera-frame.js";
 import type { FramePicture } from "./camera-frame.js";
 import { LiveSpeech } from "./live-speech.js";
@@ -50,6 +52,8 @@ export class MeetingsWorker implements MeetingToolHost {
     static readonly UPCOMING_DAYS = 7;
     static readonly UPCOMING_LIMIT = 24;
     static readonly UPCOMING_REFRESH_MS = 10 * 60 * 1000;
+    /** How long after an occurrence starts the calendar is read again to keep it. */
+    static readonly START_SETTLE_MS = 5000;
     static readonly RETENTION_CHECK_MS = 6 * 60 * 60 * 1000;
     static readonly SCHEDULE_CHECK_MAX_MS = 60 * 60 * 1000;
     static readonly BROADCAST_DELAY_MS = 40;
@@ -80,6 +84,11 @@ export class MeetingsWorker implements MeetingToolHost {
     private picture_version = 0;
     private list_scheduled: ScheduledJoin[] = [];
     private list_upcoming: UpcomingEvent[] = [];
+    /** The calendar occurrences whose meeting the user deleted, each key with its start, never kept again. */
+    private map_dismissed = new Map<string, Date>();
+    private calendar_chain: Promise<void> = Promise.resolve();
+    private calendar_timer: ReturnType<typeof setTimeout> | undefined = undefined;
+    private readonly read_events: (start: Date, end: Date) => Promise<CalendarEvent[]>;
     private join_problem: string | undefined = undefined;
     private list_models: LocalModel[] = [];
     private policy: ModelPolicy | undefined = undefined;
@@ -111,6 +120,13 @@ export class MeetingsWorker implements MeetingToolHost {
         browser,
         profile: MeetingsWorker.ACCOUNT_PROFILE,
     });
+
+    /**
+     * @param options - where the calendar's events come from; the Mac's calendars through RollRook when left out
+     */
+    constructor(options: { read_events?: (start: Date, end: Date) => Promise<CalendarEvent[]> } = {}) {
+        this.read_events = options.read_events ?? ((start: Date, end: Date) => calendar.events(start, end));
+    }
 
     /** Load what is kept, listen to RollRook and the views, and set the schedule going. */
     async start(): Promise<void> {
@@ -144,18 +160,19 @@ export class MeetingsWorker implements MeetingToolHost {
         this.settings = await MeetingStore.read_settings();
         this.picture_version = await MeetingStore.has_picture() ? Date.now() : 0;
         await this.load_meetings();
+        this.map_dismissed = await MeetingStore.read_dismissed();
         this.list_scheduled = ScheduledJoins.pending(await MeetingStore.read_scheduled(), new Date());
         this.arm_schedule();
         this.changed();
         await Promise.all([
             this.read_models(),
             this.read_browser_status(),
-            this.refresh_upcoming(),
+            this.sync_calendar(),
             this.render_camera(),
         ]);
         this.changed();
         this.process_waiting();
-        setInterval(() => this.refresh_upcoming().catch((err: unknown) => console.error(err)), MeetingsWorker.UPCOMING_REFRESH_MS);
+        setInterval(() => this.sync_calendar().catch((err: unknown) => console.error(err)), MeetingsWorker.UPCOMING_REFRESH_MS);
         setInterval(() => this.apply_retention().catch((err: unknown) => console.error(err)), MeetingsWorker.RETENTION_CHECK_MS);
         await this.accounts.refresh();
     }
@@ -244,7 +261,13 @@ export class MeetingsWorker implements MeetingToolHost {
         }
     }
 
-    private async run_command(command: MeetingCommand): Promise<void> {
+    /**
+     * Do what a view asks.
+     *
+     * @param command - the view's command
+     * @throws MeetingError when it cannot be done, said so the user can read it
+     */
+    async run_command(command: MeetingCommand): Promise<void> {
         switch (command.type) {
             case "join": {
                 const link = MeetingLink.parse(command.link);
@@ -255,6 +278,8 @@ export class MeetingsWorker implements MeetingToolHost {
                     title: typeof command.title === "string" && command.title.trim() !== "" ? command.title : undefined,
                     requester: "user",
                     join_mode: Secretary.LIST_JOIN_MODES.find((candidate: JoinMode) => candidate === command.join_mode),
+                    event_id: typeof command.event_id === "string" ? command.event_id : undefined,
+                    occurrence_start: MeetingJson.read_date(command.occurrence_start),
                 });
                 break;
             }
@@ -265,10 +290,10 @@ export class MeetingsWorker implements MeetingToolHost {
                 await this.show_meeting();
                 break;
             case "invite":
-                this.invite(command.event_id);
+                this.invite(command.event_id, MeetingJson.read_date(command.starts_at));
                 break;
             case "cancel_invite":
-                this.cancel_invite(command.event_id);
+                this.cancel_invite(command.event_id, MeetingJson.read_date(command.starts_at));
                 break;
             case "delete":
                 await this.delete(command.meeting_id);
@@ -323,10 +348,10 @@ export class MeetingsWorker implements MeetingToolHost {
                 await this.accounts.refresh();
                 break;
             case "refresh_upcoming":
-                await this.refresh_upcoming();
+                await this.sync_calendar();
                 break;
             case "create_meeting":
-                await this.create_meeting(command);
+                await this.add_by_hand(command);
                 break;
             case "notes":
                 await this.write_notes(command.meeting_id, command.text);
@@ -414,10 +439,21 @@ export class MeetingsWorker implements MeetingToolHost {
 
     // Meetings added by hand, notes and pasted minutes
 
-    private async create_meeting(command: Extract<MeetingCommand, { type: "create_meeting" }>): Promise<void> {
+    /**
+     * Keep a meeting the user added by hand, or add to the one kept that it
+     * is: the same link or title at about the same time, such as a meeting
+     * from the calendar the secretary did not attend.
+     *
+     * @param command - what the user entered
+     * @returns the meeting kept or added to
+     */
+    async add_by_hand(command: Extract<MeetingCommand, { type: "create_meeting" }>): Promise<MeetingRecord> {
         const title = [...command.title.trim()].slice(0, MeetingsWorker.TITLE_LENGTH_MAX).join("");
         const started_at = MeetingJson.read_date(command.started_at);
         const ended_at = command.ended_at === undefined ? undefined : MeetingJson.read_date(command.ended_at);
+        const link_text = typeof command.link === "string" ? command.link.trim() : "";
+        const link = link_text === "" ? undefined : MeetingLink.recognise(link_text);
+        const list_attendees = Array.isArray(command.list_attendees) ? command.list_attendees.filter((name: unknown): name is string => typeof name === "string") : [];
         if (title === "") {
             throw new MeetingError("a meeting needs a title");
         }
@@ -427,20 +463,44 @@ export class MeetingsWorker implements MeetingToolHost {
         if (ended_at !== undefined && ended_at < started_at) {
             throw new MeetingError("a meeting cannot end before it starts");
         }
-        if (!MeetingsWorker.MANUAL_ID_PATTERN.test(command.meeting_id) || this.all_meetings().some((record: MeetingRecord) => record.id === command.meeting_id)) {
-            throw new MeetingError("that meeting is kept already");
+        if (link_text !== "" && link === undefined) {
+            throw new MeetingError(`${link_text} is not a Google Meet, Zoom, Teams or Webex meeting link`);
         }
-        const record = MeetingRecords.manual({
-            id: command.meeting_id,
-            index: await this.allocate_index(),
-            title,
-            started_at,
-            ended_at,
-            list_attendees: Array.isArray(command.list_attendees) ? command.list_attendees.filter((name: unknown): name is string => typeof name === "string") : [],
-        });
-        await MeetingStore.save(record);
-        this.list_meetings = [...this.list_meetings, record].sort((first: MeetingRecord, second: MeetingRecord) => second.started_at.getTime() - first.started_at.getTime());
+        const same = this.all_meetings().find((record: MeetingRecord) => record.id === command.meeting_id)
+            ?? CalendarMeetings.same_by_hand(this.all_meetings(), { title, started_at, link });
+        let record: MeetingRecord;
+        if (same !== undefined) {
+            record = same;
+            MeetingRecords.add_names(record.list_participants, list_attendees);
+            if (record.link === undefined && link !== undefined) {
+                record.link = link;
+            }
+            await MeetingStore.save(record);
+        } else {
+            if (!MeetingsWorker.MANUAL_ID_PATTERN.test(command.meeting_id)) {
+                throw new MeetingError("that meeting is kept already");
+            }
+            record = MeetingRecords.manual({
+                id: command.meeting_id,
+                index: await this.allocate_index(),
+                title,
+                link,
+                started_at,
+                ended_at,
+                list_attendees,
+            });
+            await MeetingStore.save(record);
+            this.list_meetings = MeetingsWorker.newest_first([...this.list_meetings, record]);
+        }
+        if (typeof command.minutes === "string" && command.minutes.trim() !== "") {
+            await this.write_minutes(record.id, command.minutes);
+        }
         this.changed();
+        return record;
+    }
+
+    private static newest_first(list_records: MeetingRecord[]): MeetingRecord[] {
+        return list_records.sort((first: MeetingRecord, second: MeetingRecord) => second.started_at.getTime() - first.started_at.getTime());
     }
 
     private kept(meeting_id: string): MeetingRecord {
@@ -593,7 +653,7 @@ export class MeetingsWorker implements MeetingToolHost {
             }
             list_read.push(record);
         }
-        this.list_meetings = list_read.sort((first: MeetingRecord, second: MeetingRecord) => second.started_at.getTime() - first.started_at.getTime());
+        this.list_meetings = MeetingsWorker.newest_first(list_read);
         await this.index_meetings();
     }
 
@@ -616,41 +676,68 @@ export class MeetingsWorker implements MeetingToolHost {
      * or with the service's account as the settings say, unless told which.
      *
      * @param link - the meeting
-     * @param options - its title, the calendar event it is for, who asked, and how to join when not as the settings say
+     * A meeting kept that it has not recorded and that is the same occurrence
+     * or link at about this time (one from the calendar, added by hand, or
+     * one it failed to get into) goes on as that meeting rather than a new one.
+     *
+     * @param link - the meeting
+     * @param options - its title, the calendar occurrence it is for, who asked, and how to join when not as the settings say
      * @returns the meeting as it starts
      */
-    async join(link: MeetingLink, options: { title: string | undefined; requester: MeetingRequester; event_id?: string; join_mode?: JoinMode }): Promise<MeetingRecord> {
-        if (this.live !== undefined) {
-            throw new MeetingError(`the secretary is already in ${this.live.title}; it attends one meeting at a time`);
-        }
-        const selectors = this.map_selectors.get(link.platform);
-        if (selectors === undefined) {
+    async join(link: MeetingLink, options: {
+        title: string | undefined;
+        requester: MeetingRequester;
+        event_id?: string;
+        occurrence_start?: Date;
+        join_mode?: JoinMode;
+    }): Promise<MeetingRecord> {
+        this.refuse_while_live();
+        const platform = link.platform;
+        const selectors = MeetingLink.is_joinable_platform(platform) ? this.map_selectors.get(platform) : undefined;
+        if (!MeetingLink.is_joinable_platform(platform) || selectors === undefined) {
             throw new MeetingError(`the plugin has no way into ${link.platform_title}`);
         }
         await this.read_browser_status();
         if (!this.is_browser_installed) {
             throw new MeetingError("Google Chrome is not in Applications; the secretary attends in a Chrome of its own");
         }
-        const join_mode = options.join_mode ?? Secretary.join_mode(this.settings, link.platform);
+        const join_mode = options.join_mode ?? Secretary.join_mode(this.settings, platform);
         const display_name = Secretary.display_name(this.settings);
-        const index = await this.allocate_index();
-        const record = MeetingRecords.start({
-            index,
+        const secretary_name = Secretary.shown_name(this.settings, platform, join_mode);
+        const resumable = (): MeetingRecord | undefined => CalendarMeetings.resumable(this.list_meetings, {
             link,
-            title: options.title ?? MeetingRecords.default_title(link),
             event_id: options.event_id,
-            requester: options.requester,
-            secretary_name: Secretary.shown_name(this.settings, link.platform, join_mode),
-            join_mode,
-            started_at: new Date(),
+            occurrence_start: options.occurrence_start,
+            now: new Date(),
         });
+        const first_kept = resumable();
+        const index = first_kept === undefined ? await this.allocate_index() : first_kept.index;
+        this.refuse_while_live();
+        const kept = first_kept ?? resumable();
+        const record = kept === undefined
+            ? MeetingRecords.start({
+                index,
+                link,
+                title: options.title ?? MeetingRecords.default_title(link),
+                event_id: options.event_id,
+                occurrence_start: options.occurrence_start,
+                requester: options.requester,
+                secretary_name,
+                join_mode,
+                started_at: new Date(),
+            })
+            : MeetingRecords.resume(kept, { link, requester: options.requester, secretary_name, join_mode, started_at: new Date() });
+        if (kept !== undefined) {
+            record.index = record.index ?? index;
+            this.list_meetings = this.list_meetings.filter((known: MeetingRecord) => known.id !== kept.id);
+        }
         await MeetingStore.save(record);
         const folder = MeetingStore.folder(record.id);
         const runner = new MeetingRunner({
-            platform: link.platform,
+            platform,
             url: link.join_url_named(display_name),
             selectors,
-            hook_source: MeetingRunner.hook_source(hook_text, link.platform, selectors),
+            hook_source: MeetingRunner.hook_source(hook_text, platform, selectors),
             tools_source: tools_text,
             display_name,
             folder,
@@ -674,6 +761,12 @@ export class MeetingsWorker implements MeetingToolHost {
         this.recording_timer = setInterval(() => this.send_recording(), MeetingsWorker.RECORDING_EVERY_MS);
         this.attend(record, runner).catch((err: unknown) => console.error(err));
         return record;
+    }
+
+    private refuse_while_live(): void {
+        if (this.live !== undefined) {
+            throw new MeetingError(`the secretary is already in ${this.live.title}; it attends one meeting at a time`);
+        }
     }
 
     /** Have the secretary leave the meeting it is in, or stop getting in. */
@@ -705,8 +798,9 @@ export class MeetingsWorker implements MeetingToolHost {
             if (join_mode === "guest" || this.accounts.sign_in === undefined) {
                 await SecretaryWindow.hide(profile);
             }
-            if (join_mode === "guest" && started.link !== undefined) {
-                await this.sign_out_guest(SecretaryServices.of_platform(started.link.platform));
+            const platform = started.link?.platform;
+            if (join_mode === "guest" && platform !== undefined && MeetingLink.is_joinable_platform(platform)) {
+                await this.sign_out_guest(SecretaryServices.of_platform(platform));
             }
             outcome = await runner.run();
         } catch (err: unknown) {
@@ -782,8 +876,13 @@ export class MeetingsWorker implements MeetingToolHost {
         if (this.processing_id === meeting_id) {
             await models.cancel(MeetingsWorker.job_id(meeting_id));
         }
+        const record = this.list_meetings.find((candidate: MeetingRecord) => candidate.id === meeting_id);
         await MeetingStore.delete(meeting_id);
-        this.list_meetings = this.list_meetings.filter((record: MeetingRecord) => record.id !== meeting_id);
+        this.list_meetings = this.list_meetings.filter((candidate: MeetingRecord) => candidate.id !== meeting_id);
+        if (record?.event_id !== undefined && record.occurrence_start !== undefined) {
+            this.map_dismissed.set(CalendarMeetings.key(record.event_id, record.occurrence_start), record.occurrence_start);
+            await MeetingStore.write_dismissed(this.map_dismissed);
+        }
         this.changed();
     }
 
@@ -837,8 +936,8 @@ export class MeetingsWorker implements MeetingToolHost {
     }
 
     private async process(record: MeetingRecord): Promise<void> {
-        const link = record.link;
-        if (link === undefined) {
+        const platform = record.link?.platform;
+        if (platform === undefined || !MeetingLink.is_joinable_platform(platform)) {
             record.transcript_state = undefined;
             record.summary_state = undefined;
             this.update(record);
@@ -852,7 +951,7 @@ export class MeetingsWorker implements MeetingToolHost {
             try {
                 const transcript = await MeetingProcessor.run({
                     folder: MeetingStore.folder(record.id),
-                    platform: link.platform,
+                    platform,
                     secretary_name: record.secretary_name,
                     title: record.title,
                     model_id: chosen?.id,
@@ -919,11 +1018,23 @@ export class MeetingsWorker implements MeetingToolHost {
 
     // Invitations
 
-    private async refresh_upcoming(): Promise<void> {
-        const now = new Date();
+    /**
+     * Read the calendar from the backfill's start to a week ahead, one read
+     * at a time: list the meetings ahead the secretary can be invited to,
+     * and keep every meeting that started and is not kept yet.
+     *
+     * @param now - the moment
+     */
+    sync_calendar(now: Date = new Date()): Promise<void> {
+        this.calendar_chain = this.calendar_chain.then(() => this.read_calendar(now));
+        return this.calendar_chain;
+    }
+
+    private async read_calendar(now: Date): Promise<void> {
+        const window_start = new Date(now.getTime() - CalendarMeetings.BACKFILL_DAYS * MeetingsWorker.DAY_MS);
         let list_events: CalendarEvent[];
         try {
-            list_events = await calendar.events(now, new Date(now.getTime() + MeetingsWorker.UPCOMING_DAYS * MeetingsWorker.DAY_MS));
+            list_events = await this.read_events(window_start, new Date(now.getTime() + MeetingsWorker.UPCOMING_DAYS * MeetingsWorker.DAY_MS));
         } catch (err: unknown) {
             if (!(err instanceof RollRookError)) {
                 throw err;
@@ -931,20 +1042,87 @@ export class MeetingsWorker implements MeetingToolHost {
             console.error(`cannot read the calendar: ${err.message}`);
             return;
         }
-        const list_upcoming: UpcomingEvent[] = [];
-        for (const event of list_events) {
-            const join = ScheduledJoins.of_event(event, now);
-            if (join !== undefined && !ScheduledJoins.is_past(join, now)) {
-                list_upcoming.push({ ...join, calendar: event.calendar });
-            }
-        }
-        list_upcoming.sort((first: UpcomingEvent, second: UpcomingEvent) => first.starts_at.getTime() - second.starts_at.getTime());
-        this.list_upcoming = list_upcoming.slice(0, MeetingsWorker.UPCOMING_LIMIT);
+        const list_occurrences = CalendarMeetings.occurrences(list_events);
+        this.list_upcoming = list_occurrences
+            .filter((occurrence: CalendarOccurrence) => occurrence.link.is_joinable && occurrence.starts_at.getTime() > now.getTime())
+            .slice(0, MeetingsWorker.UPCOMING_LIMIT)
+            .map((occurrence: CalendarOccurrence) => ({
+                event_id: occurrence.event_id,
+                title: occurrence.title,
+                starts_at: occurrence.starts_at,
+                ends_at: occurrence.ends_at,
+                link: occurrence.link,
+                calendar: occurrence.calendar,
+            }));
+        await this.keep_occurrences(list_occurrences, window_start, now, list_events.length > 0);
+        this.arm_calendar(list_occurrences, now);
         this.changed();
     }
 
-    private invite(event_id: string): void {
-        const event = this.list_upcoming.find((candidate: UpcomingEvent) => candidate.event_id === event_id);
+    /** Keep each occurrence that started and no meeting kept is, tie and move those that are, and let go of those whose event is gone. */
+    private async keep_occurrences(list_occurrences: CalendarOccurrence[], window_start: Date, now: Date, may_remove: boolean): Promise<void> {
+        for (const [key, starts_at] of [...this.map_dismissed]) {
+            if (starts_at < window_start) {
+                this.map_dismissed.delete(key);
+            }
+        }
+        const plan = CalendarMeetings.plan({
+            list_records: this.all_meetings(),
+            list_occurrences,
+            set_dismissed: new Set(this.map_dismissed.keys()),
+            window_start,
+            now,
+            may_remove,
+        });
+        for (const record of plan.list_updated) {
+            await MeetingStore.save(record);
+        }
+        for (const record of plan.list_removed) {
+            await MeetingStore.delete(record.id);
+        }
+        const set_removed = new Set(plan.list_removed);
+        this.list_meetings = this.list_meetings.filter((record: MeetingRecord) => !set_removed.has(record));
+        for (const occurrence of plan.list_new) {
+            const is_kept = (): boolean => this.all_meetings().some((record: MeetingRecord) => CalendarMeetings.covers(record, occurrence));
+            if (is_kept()) {
+                continue;
+            }
+            const index = await this.allocate_index();
+            if (is_kept()) {
+                continue;
+            }
+            const record = MeetingRecords.from_calendar({
+                index,
+                event_id: occurrence.event_id,
+                title: occurrence.title,
+                link: occurrence.link,
+                starts_at: occurrence.starts_at,
+                ends_at: occurrence.ends_at,
+                list_attendees: occurrence.list_attendees,
+            });
+            await MeetingStore.save(record);
+            this.list_meetings = MeetingsWorker.newest_first([...this.list_meetings, record]);
+        }
+        await MeetingStore.write_dismissed(this.map_dismissed);
+    }
+
+    /** Read the calendar again just after the next meeting starts, so it is kept as it begins. */
+    private arm_calendar(list_occurrences: readonly CalendarOccurrence[], now: Date): void {
+        clearTimeout(this.calendar_timer);
+        this.calendar_timer = undefined;
+        const next = list_occurrences.find((occurrence: CalendarOccurrence) => occurrence.starts_at.getTime() > now.getTime());
+        if (next === undefined) {
+            return;
+        }
+        const delay = next.starts_at.getTime() - now.getTime() + MeetingsWorker.START_SETTLE_MS;
+        if (delay < MeetingsWorker.UPCOMING_REFRESH_MS) {
+            this.calendar_timer = setTimeout(() => this.sync_calendar().catch((err: unknown) => console.error(err)), delay);
+        }
+    }
+
+    private invite(event_id: string, starts_at: Date | undefined): void {
+        const event = this.list_upcoming.find((candidate: UpcomingEvent) =>
+            candidate.event_id === event_id && (starts_at === undefined || candidate.starts_at.getTime() === starts_at.getTime()));
         if (event === undefined) {
             throw new MeetingError("that event is no longer in the calendar");
         }
@@ -956,14 +1134,15 @@ export class MeetingsWorker implements MeetingToolHost {
             starts_at: event.starts_at,
             ends_at: event.ends_at,
         };
-        this.list_scheduled = ScheduledJoins.pending([...this.list_scheduled.filter((known: ScheduledJoin) => known.event_id !== event_id), join], now);
+        this.list_scheduled = ScheduledJoins.pending([...this.list_scheduled.filter((known: ScheduledJoin) => !ScheduledJoins.is_same(known, join)), join], now);
         this.save_scheduled();
         this.arm_schedule();
         this.changed();
     }
 
-    private cancel_invite(event_id: string): void {
-        this.list_scheduled = this.list_scheduled.filter((join: ScheduledJoin) => join.event_id !== event_id);
+    private cancel_invite(event_id: string, starts_at: Date | undefined): void {
+        this.list_scheduled = this.list_scheduled.filter((join: ScheduledJoin) =>
+            !(join.event_id === event_id && (starts_at === undefined || join.starts_at.getTime() === starts_at.getTime())));
         this.save_scheduled();
         this.arm_schedule();
         this.changed();
@@ -991,7 +1170,7 @@ export class MeetingsWorker implements MeetingToolHost {
         this.save_scheduled();
         const due = list_due[0];
         if (due !== undefined) {
-            this.join(due.link, { title: due.title, requester: "calendar", event_id: due.event_id }).catch((err: unknown) => {
+            this.join(due.link, { title: due.title, requester: "calendar", event_id: due.event_id, occurrence_start: due.starts_at }).catch((err: unknown) => {
                 if (!(err instanceof MeetingError || err instanceof RollRookError)) {
                     throw err;
                 }

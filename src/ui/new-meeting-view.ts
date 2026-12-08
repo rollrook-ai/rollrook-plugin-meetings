@@ -1,6 +1,8 @@
 import { assets } from "@rollrook-ai/sdk";
 import type { Person } from "@rollrook-ai/sdk";
+import { CalendarMeetings } from "../meeting/calendar-meetings.js";
 import { MeetingJson } from "../meeting/meeting-json.js";
+import { MeetingLink } from "../meeting/meeting-link.js";
 import type { MeetingRecord } from "../meeting/meeting-record.js";
 import { MeetingRecords } from "../meeting/meeting-record.js";
 import type { MeetingsClient } from "../meetings-client.js";
@@ -11,8 +13,10 @@ import { Marks } from "./marks.js";
 /**
  * A meeting the secretary did not attend, added by hand to hold its
  * minutes and the user's notes: its title, when it started, how long it
- * ran, who attended (anyone, or someone from People), and minutes pasted
- * from elsewhere.
+ * ran, its link when the user has it, who attended (anyone, or someone
+ * from People), and minutes pasted from elsewhere. A meeting already kept
+ * with the same link or title at about that time, such as one from the
+ * calendar, is added to rather than kept twice.
  */
 export class NewMeetingView {
     static readonly LIST_LENGTHS: readonly number[] = [15, 30, 45, 60, 90, 120];
@@ -25,6 +29,7 @@ export class NewMeetingView {
     private readonly day = Dom.element("input", "form-field");
     private readonly time = Dom.element("input", "form-field");
     private readonly length = Dom.element("select", "form-field");
+    private readonly link = Dom.element("input", "form-field");
     private readonly attendee = Dom.element("input", "form-field attendee-field");
     private readonly people_list = Dom.element("datalist");
     private readonly chips = Dom.element("div", "attendee-chips");
@@ -53,6 +58,11 @@ export class NewMeetingView {
         const unknown = Dom.element("option", "", "Not known");
         unknown.value = "";
         this.length.append(unknown);
+        this.link.type = "text";
+        this.link.autocomplete = "off";
+        this.link.spellcheck = false;
+        this.link.placeholder = "Meet, Zoom, Teams or Webex link";
+        this.link.addEventListener("input", () => this.render_create());
         this.people_list.id = NewMeetingView.PEOPLE_LIST_ID;
         this.attendee.type = "text";
         this.attendee.autocomplete = "off";
@@ -100,6 +110,7 @@ export class NewMeetingView {
             heading,
             NewMeetingView.field("Title", this.title),
             when,
+            NewMeetingView.field("Link", this.link),
             NewMeetingView.field("Attendees", attendees),
             NewMeetingView.field("Minutes", this.minutes),
             actions,
@@ -132,6 +143,7 @@ export class NewMeetingView {
         this.day.value = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
         this.time.value = `${pad(start.getHours())}:${pad(start.getMinutes())}`;
         this.length.value = String(NewMeetingView.DEFAULT_LENGTH);
+        this.link.value = "";
         this.attendee.value = "";
         this.minutes.value = "";
         this.list_attendees = [];
@@ -189,7 +201,10 @@ export class NewMeetingView {
     }
 
     private render_create(): void {
-        this.create.disabled = this.title.value.trim() === "" || this.started_at() === undefined;
+        const link_text = this.link.value.trim();
+        const is_link_bad = link_text !== "" && MeetingLink.recognise(link_text) === undefined;
+        this.link.classList.toggle("is-invalid", is_link_bad);
+        this.create.disabled = this.title.value.trim() === "" || this.started_at() === undefined || is_link_bad;
     }
 
     private async submit(): Promise<void> {
@@ -201,25 +216,38 @@ export class NewMeetingView {
         }
         const minutes = Number.parseInt(this.length.value, 10);
         const ended_at = Number.isNaN(minutes) ? undefined : new Date(started_at.getTime() + minutes * NewMeetingView.MINUTE_MS);
-        const set_taken = new Set((this.client.state?.list_meetings ?? []).map((record: MeetingRecord) => record.id));
-        const meeting_id = MeetingRecords.manual_id(started_at, set_taken);
+        const link_text = this.link.value.trim();
+        const link = link_text === "" ? undefined : MeetingLink.recognise(link_text);
+        const list_kept = this.kept_meetings();
+        const same = CalendarMeetings.same_by_hand(list_kept, { title, started_at, link });
+        const meeting_id = same?.id ?? MeetingRecords.manual_id(started_at, new Set(list_kept.map((record: MeetingRecord) => record.id)));
         this.create.disabled = true;
+        const pasted = this.minutes.value;
         const refusal = await this.client.send({
             type: "create_meeting",
             meeting_id,
             title,
             started_at: MeetingJson.date(started_at),
             ...(ended_at === undefined ? {} : { ended_at: MeetingJson.date(ended_at) }),
+            ...(link_text === "" ? {} : { link: link_text }),
             list_attendees: [...this.list_attendees],
+            ...(pasted.trim() === "" ? {} : { minutes: pasted }),
         });
         if (refusal !== undefined) {
             this.render_create();
             return;
         }
-        const pasted = this.minutes.value;
-        if (pasted.trim() !== "") {
-            await this.client.send({ type: "minutes", meeting_id, text: pasted });
+        const list_now = this.kept_meetings();
+        const kept = list_now.find((record: MeetingRecord) => record.id === meeting_id)
+            ?? CalendarMeetings.same_by_hand(list_now, { title, started_at, link });
+        this.on_done(kept?.id ?? meeting_id);
+    }
+
+    private kept_meetings(): MeetingRecord[] {
+        const state = this.client.state;
+        if (state === undefined) {
+            return [];
         }
-        this.on_done(meeting_id);
+        return state.live === undefined ? state.list_meetings : [state.live, ...state.list_meetings];
     }
 }

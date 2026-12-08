@@ -1,5 +1,5 @@
-import { FailedError, files, storage } from "@rollrook-ai/sdk";
-import type { FileEntry } from "@rollrook-ai/sdk";
+import { FailedError, Wire, files, storage } from "@rollrook-ai/sdk";
+import type { FileEntry, JsonObject } from "@rollrook-ai/sdk";
 import { MeetingSummary } from "../processing/meeting-summary.js";
 import { ProcessingError } from "../processing/processing-error.js";
 import { MeetingTranscript } from "../processing/meeting-transcript.js";
@@ -22,7 +22,9 @@ import { Secretary } from "./secretary.js";
  * picture in `secretary-picture.png` and its camera frame in `camera.png`.
  * The settings live in the plugin's storage under `settings`; a native
  * `legacy-settings.json` is read into them once and deleted. The next
- * meeting index is kept in storage under `MeetingIndex.COUNTER_KEY`.
+ * meeting index is kept in storage under `MeetingIndex.COUNTER_KEY`, and
+ * the calendar occurrences whose meeting the user deleted under
+ * `DISMISSED_KEY`, each key with its start, so they are not kept again.
  */
 export class MeetingStore {
     static readonly RECORDINGS_FOLDER = "recordings";
@@ -30,6 +32,7 @@ export class MeetingStore {
     static readonly CAMERA_PATH = "camera.png";
     static readonly LEGACY_SETTINGS_PATH = "legacy-settings.json";
     static readonly SETTINGS_KEY = "settings";
+    static readonly DISMISSED_KEY = "dismissed_occurrences";
     static readonly NOTES_FILE = "notes.md";
     static readonly MINUTES_FILE = "minutes.md";
     /** The side of the kept picture, in pixels. */
@@ -244,6 +247,34 @@ export class MeetingStore {
      */
     static async write_index_counter(next: number): Promise<void> {
         await storage.set(MeetingIndex.COUNTER_KEY, next);
+    }
+
+    /**
+     * @returns the calendar occurrences whose meeting the user deleted: each occurrence's key with its start
+     */
+    static async read_dismissed(): Promise<Map<string, Date>> {
+        const raw = await storage.get(MeetingStore.DISMISSED_KEY);
+        const map_dismissed = new Map<string, Date>();
+        if (Wire.is_record(raw)) {
+            for (const [key, value] of Object.entries(raw)) {
+                const starts_at = MeetingJson.read_date(value);
+                if (starts_at !== undefined) {
+                    map_dismissed.set(key, starts_at);
+                }
+            }
+        }
+        return map_dismissed;
+    }
+
+    /**
+     * @param map_dismissed - the calendar occurrences whose meeting the user deleted, each key with its start
+     */
+    static async write_dismissed(map_dismissed: ReadonlyMap<string, Date>): Promise<void> {
+        const map_kept: JsonObject = {};
+        for (const [key, starts_at] of map_dismissed) {
+            map_kept[key] = MeetingJson.date(starts_at);
+        }
+        await storage.set(MeetingStore.DISMISSED_KEY, map_kept);
     }
 
     private static async write_or_delete(path: string, text: string): Promise<void> {

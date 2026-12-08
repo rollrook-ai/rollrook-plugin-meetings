@@ -2,8 +2,18 @@ import { MeetingTranscript } from "../processing/meeting-transcript.js";
 import type { MeetingRecord } from "../meeting/meeting-record.js";
 import { MeetingRecords } from "../meeting/meeting-record.js";
 
+/** What a past meeting's status label shows: recorded, minutes pasted, the secretary did not get in, or nobody went. */
+export type MeetingStatus = "recorded" | "minutes" | "failed" | "not_attended";
+
 /** How the views write meetings' times, lengths and states. */
 export class MeetingFormat {
+    static readonly MAP_STATUS_TITLES: Readonly<Record<MeetingStatus, string>> = {
+        recorded: "Recorded",
+        minutes: "Minutes",
+        failed: "Did not join",
+        not_attended: "Not attended",
+    };
+
     static readonly LOCALE = "en-US";
     static readonly SEPARATOR = " · ";
     static readonly DAY_MS = 86_400_000;
@@ -79,15 +89,30 @@ export class MeetingFormat {
             return MeetingRecords.MAP_PHASE_TITLES[record.phase];
         }
         const list_parts = [MeetingFormat.short(record.started_at)];
-        if (record.phase === "failed") {
-            list_parts.push(MeetingRecords.MAP_PHASE_TITLES.failed);
-        } else {
-            const duration = MeetingRecords.duration(record, now);
-            if (duration !== undefined) {
-                list_parts.push(MeetingFormat.minutes(duration));
-            }
+        const duration = MeetingRecords.duration(record, now);
+        if (duration !== undefined) {
+            list_parts.push(MeetingFormat.minutes(duration));
         }
         return list_parts.join(MeetingFormat.SEPARATOR);
+    }
+
+    /**
+     * How a past meeting went, as its status label says it: the secretary
+     * recorded it, the user pasted its minutes, the secretary did not get
+     * in, or nobody went.
+     *
+     * @param record - a past meeting
+     * @returns its status
+     */
+    static status(record: MeetingRecord): MeetingStatus {
+        const state = MeetingRecords.state(record);
+        if (state === "recorded" || state === "attending") {
+            return "recorded";
+        }
+        if (record.minutes_pasted_at !== undefined) {
+            return "minutes";
+        }
+        return state === "failed" ? "failed" : "not_attended";
     }
 
     /**

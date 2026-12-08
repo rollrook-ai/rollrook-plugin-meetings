@@ -66,11 +66,11 @@ export interface MeetingsState {
 
 /** What a view asks of the background view. */
 export type MeetingCommand =
-    | { type: "join"; link: string; title?: string; join_mode?: JoinMode }
+    | { type: "join"; link: string; title?: string; join_mode?: JoinMode; event_id?: string; occurrence_start?: string }
     | { type: "leave" }
     | { type: "show_meeting" }
-    | { type: "invite"; event_id: string }
-    | { type: "cancel_invite"; event_id: string }
+    | { type: "invite"; event_id: string; starts_at?: string }
+    | { type: "cancel_invite"; event_id: string; starts_at?: string }
     | { type: "delete"; meeting_id: string }
     | { type: "retry"; meeting_id: string }
     | { type: "rename"; name: string }
@@ -85,7 +85,7 @@ export type MeetingCommand =
     | { type: "open_name_page"; service: SecretaryService }
     | { type: "refresh_accounts" }
     | { type: "refresh_upcoming" }
-    | { type: "create_meeting"; meeting_id: string; title: string; started_at: string; ended_at?: string; list_attendees: string[] }
+    | { type: "create_meeting"; meeting_id: string; title: string; started_at: string; ended_at?: string; link?: string; list_attendees: string[]; minutes?: string }
     | { type: "notes"; meeting_id: string; text: string }
     | { type: "minutes"; meeting_id: string; text: string };
 

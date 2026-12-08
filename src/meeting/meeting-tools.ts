@@ -109,12 +109,16 @@ export class MeetingTools {
             index: record.index ?? null,
             title: record.title,
             service: MeetingRecords.where(record),
+            state: MeetingRecords.state(record),
             phase: record.phase,
             started_at: MeetingJson.date(record.started_at),
             participants: [...record.list_participants],
         };
         if (record.origin === "manual") {
             map_fields["added_by_hand"] = true;
+        }
+        if (record.origin === "calendar") {
+            map_fields["from_calendar"] = true;
         }
         if (record.minutes_pasted_at !== undefined) {
             map_fields["has_pasted_minutes"] = true;
@@ -137,6 +141,12 @@ export class MeetingTools {
         }
         if (record.event_id !== undefined) {
             map_fields["event_id"] = record.event_id;
+        }
+        if (record.occurrence_start !== undefined) {
+            map_fields["event_start"] = MeetingJson.date(record.occurrence_start);
+        }
+        if (record.link !== undefined) {
+            map_fields["link"] = record.link.url;
         }
         if (record.transcript_state !== undefined) {
             map_fields["transcript_state"] = record.transcript_state;

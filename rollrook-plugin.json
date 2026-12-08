@@ -82,7 +82,7 @@
         },
         {
           "name": "list",
-          "description": "List the meetings, newest first: those the secretary attended and those the user added by hand, each with its id, its index (MTG-0042, the short id the user writes), title, service, when it started and ended, how it went, and whether it has notes or pasted minutes.",
+          "description": "List the meetings, newest first: every calendar event with a Meet, Zoom, Teams or Webex link once it started, whether or not the secretary went, those the secretary attended, and those the user added by hand. Each has its id, its index (MTG-0042, the short id the user writes), title, service, when it started and ended, its state (recorded, failed: the secretary never got in, not_attended: nobody sent it, or attending), and whether it has notes or pasted minutes.",
           "input": {
             "type": "object",
             "properties": {
@@ -98,7 +98,7 @@
         },
         {
           "name": "get",
-          "description": "Read one meeting by its id or its index (MTG-0042, as the user writes it or an @ mention names it): its title, times, attendees and how it went, its minutes (meeting_minutes: those the user pasted, source pasted, as text; those the assistant wrote, source assistant, with overview, questions, what happened, conclusions and actions), the user's own notes, and whether it has a transcript. The transcript, one line per turn with its time and speaker, comes only with include_transcript; ask for it only when the request needs what was said word for word.",
+          "description": "Read one meeting by its id or its index (MTG-0042, as the user writes it or an @ mention names it): its title, times, attendees, its state (recorded, failed, not_attended or attending), its minutes (meeting_minutes: those the user pasted, source pasted, as text; those the assistant wrote, source assistant, with overview, questions, what happened, conclusions and actions), the user's own notes, and whether it has a transcript. The transcript, one line per turn with its time and speaker, comes only with include_transcript; ask for it only when the request needs what was said word for word.",
           "input": {
             "type": "object",
             "properties": {

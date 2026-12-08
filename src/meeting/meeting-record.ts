@@ -18,8 +18,16 @@ export type JoinRefusal = "guests_refused" | "sign_in_required";
 /** Who sent the secretary: the user, a code agent through the assistant, or a calendar invitation. */
 export type MeetingRequester = "user" | "agent" | "calendar";
 
-/** How the meeting came to be kept: the secretary attended it, or the user added it by hand to hold minutes and notes. */
-export type MeetingOrigin = "secretary" | "manual";
+/** How the meeting came to be kept: the secretary attended it or tried to, the user added it by hand, or it was on the calendar with a meeting link and nobody sent the secretary. */
+export type MeetingOrigin = "secretary" | "manual" | "calendar";
+
+/**
+ * How a meeting went for the secretary: it is with the meeting now
+ * (`attending`), it got in and recorded (`recorded`), it tried and never
+ * got in (`failed`), or nobody sent it (`not_attended`, a meeting from the
+ * calendar or added by hand).
+ */
+export type MeetingState = "attending" | "recorded" | "failed" | "not_attended";
 
 /** A meeting the secretary attended or is attending, as its `meeting.json` holds it. */
 export interface MeetingRecord {
@@ -31,7 +39,10 @@ export interface MeetingRecord {
     /** Its Meet or Zoom link; undefined for a meeting added by hand. */
     link: MeetingLink | undefined;
     title: string;
+    /** The calendar event it was for. */
     event_id: string | undefined;
+    /** When that event's occurrence was set to start: with `event_id`, which occurrence of a recurring event it was. */
+    occurrence_start: Date | undefined;
     requester: MeetingRequester;
     /** The name the meeting showed it under. */
     secretary_name: string;
@@ -68,10 +79,15 @@ export class MeetingRecords {
 
     static readonly LIST_REFUSALS: readonly JoinRefusal[] = ["guests_refused", "sign_in_required"];
 
-    static readonly LIST_ORIGINS: readonly MeetingOrigin[] = ["secretary", "manual"];
+    static readonly LIST_ORIGINS: readonly MeetingOrigin[] = ["secretary", "manual", "calendar"];
+
+    static readonly LIST_STATES: readonly MeetingState[] = ["attending", "recorded", "failed", "not_attended"];
 
     /** The first part of a meeting's folder name when it was added by hand. */
     static readonly MANUAL_PREFIX = "manual";
+
+    /** The first part of a meeting's folder name when it was kept from the calendar. */
+    static readonly CALENDAR_PREFIX = "event";
 
     /** How a meeting added by hand reads where a service would. */
     static readonly MANUAL_TITLE = "Added by hand";
@@ -85,6 +101,28 @@ export class MeetingRecords {
         failed: "Did not join",
         verifying: "Needs you to finish a check",
     };
+
+    /**
+     * @param record - a meeting
+     * @returns how it went for the secretary
+     */
+    static state(record: MeetingRecord): MeetingState {
+        if (record.origin !== "secretary") {
+            return "not_attended";
+        }
+        if (MeetingRecords.is_live(record.phase)) {
+            return "attending";
+        }
+        return record.joined_at === undefined ? "failed" : "recorded";
+    }
+
+    /**
+     * @param record - a meeting
+     * @returns whether nobody sent the secretary to it: kept from the calendar or added by hand
+     */
+    static is_unattended(record: MeetingRecord): boolean {
+        return record.origin !== "secretary";
+    }
 
     /**
      * @param phase - a phase
@@ -132,31 +170,28 @@ export class MeetingRecords {
     }
 
     /**
-     * @param options - its id, index, title, when it started and ended, and who attended
+     * @param options - its id, index, title, link when the user gave one, when it started and ended, and who attended
      * @returns a meeting the user added by hand, which the secretary did not attend
      */
     static manual(options: {
         id: string;
         index: string | undefined;
         title: string;
+        link?: MeetingLink;
         started_at: Date;
         ended_at: Date | undefined;
         list_attendees: readonly string[];
     }): MeetingRecord {
         const list_participants: string[] = [];
-        for (const name of options.list_attendees) {
-            const trimmed = name.trim();
-            if (trimmed !== "" && !list_participants.includes(trimmed)) {
-                list_participants.push(trimmed);
-            }
-        }
+        MeetingRecords.add_names(list_participants, options.list_attendees);
         return {
             id: options.id,
             index: options.index,
             origin: "manual",
-            link: undefined,
+            link: options.link,
             title: options.title.trim(),
             event_id: undefined,
+            occurrence_start: undefined,
             requester: "user",
             secretary_name: "",
             join_mode: undefined,
@@ -173,6 +208,101 @@ export class MeetingRecords {
             notes_updated_at: undefined,
             minutes_pasted_at: undefined,
         };
+    }
+
+    /**
+     * A meeting on the calendar that nobody sent the secretary to, kept once it started.
+     *
+     * @param options - its index, the event and occurrence it is, its title, link, times and guests
+     * @returns the meeting, not attended
+     */
+    static from_calendar(options: {
+        index: string | undefined;
+        event_id: string;
+        title: string;
+        link: MeetingLink;
+        starts_at: Date;
+        ends_at: Date;
+        list_attendees: readonly string[];
+    }): MeetingRecord {
+        const list_participants: string[] = [];
+        MeetingRecords.add_names(list_participants, options.list_attendees);
+        return {
+            id: `${MeetingRecords.CALENDAR_PREFIX}-${MeetingRecords.folder_name(options.link, options.starts_at)}`,
+            index: options.index,
+            origin: "calendar",
+            link: options.link,
+            title: options.title.trim() === "" ? MeetingRecords.default_title(options.link) : options.title.trim(),
+            event_id: options.event_id,
+            occurrence_start: options.starts_at,
+            requester: "calendar",
+            secretary_name: "",
+            join_mode: undefined,
+            phase: "ended",
+            started_at: options.starts_at,
+            joined_at: undefined,
+            ended_at: options.ends_at,
+            outcome: undefined,
+            refusal: undefined,
+            transcript_state: undefined,
+            summary_state: undefined,
+            step_problem: undefined,
+            list_participants,
+            notes_updated_at: undefined,
+            minutes_pasted_at: undefined,
+        };
+    }
+
+    /**
+     * The secretary setting off to a meeting already kept, which it has not
+     * recorded: one from the calendar, one added by hand, or one it failed to
+     * get into. It keeps its id, index, title, event, notes and pasted minutes.
+     *
+     * @param kept - the meeting kept
+     * @param options - the link, who sent it, the name shown, how it joins and when
+     * @returns the meeting as it starts
+     */
+    static resume(kept: MeetingRecord, options: {
+        link: MeetingLink;
+        requester: MeetingRequester;
+        secretary_name: string;
+        join_mode?: JoinMode;
+        started_at: Date;
+    }): MeetingRecord {
+        return {
+            ...kept,
+            origin: "secretary",
+            link: options.link,
+            requester: options.requester,
+            secretary_name: options.secretary_name,
+            join_mode: options.join_mode,
+            phase: "joining",
+            occurrence_start: kept.occurrence_start,
+            started_at: options.started_at,
+            joined_at: undefined,
+            ended_at: undefined,
+            outcome: undefined,
+            refusal: undefined,
+            transcript_state: undefined,
+            summary_state: undefined,
+            step_problem: undefined,
+            list_participants: [...kept.list_participants],
+        };
+    }
+
+    /**
+     * Add names to a list, each once, blanks left out.
+     *
+     * @param list_names - the list, changed in place
+     * @param list_added - the names to add
+     */
+    static add_names(list_names: string[], list_added: readonly string[]): void {
+        for (const name of list_added) {
+            const trimmed = name.trim();
+            if (trimmed !== "" && !list_names.includes(trimmed)) {
+                list_names.push(trimmed);
+            }
+        }
     }
 
     /**
@@ -210,6 +340,7 @@ export class MeetingRecords {
         link: MeetingLink;
         title: string;
         event_id: string | undefined;
+        occurrence_start?: Date;
         requester: MeetingRequester;
         secretary_name: string;
         join_mode?: JoinMode;
@@ -223,6 +354,7 @@ export class MeetingRecords {
             link: options.link,
             title: options.title,
             event_id: options.event_id,
+            occurrence_start: options.occurrence_start,
             requester: options.requester,
             secretary_name: options.secretary_name,
             join_mode: options.join_mode,
@@ -244,10 +376,10 @@ export class MeetingRecords {
     /**
      * @param record - a meeting
      * @param now - the time a live meeting runs to
-     * @returns how long the secretary was in it, or a meeting added by hand lasted, in seconds; undefined when the secretary never got in or the user gave no end
+     * @returns how long the secretary was in it, or a meeting it did not attend lasted, in seconds; undefined when the secretary never got in or the user gave no end
      */
     static duration(record: MeetingRecord, now: Date): number | undefined {
-        if (record.origin === "manual") {
+        if (MeetingRecords.is_unattended(record)) {
             return record.ended_at === undefined ? undefined : (record.ended_at.getTime() - record.started_at.getTime()) / 1000;
         }
         if (record.joined_at === undefined) {
@@ -300,6 +432,7 @@ export class MeetingRecords {
             link: origin === "manual" && raw["link"] === undefined ? undefined : MeetingLink.decode(raw["link"]),
             title: MeetingJson.text(raw["title"], id),
             event_id: MeetingJson.optional_text(raw["event_id"]),
+            occurrence_start: MeetingJson.read_date(raw["occurrence_start"]),
             requester: requester ?? "user",
             secretary_name: MeetingJson.text(raw["secretary_name"]),
             join_mode: Secretary.LIST_JOIN_MODES.find((candidate: JoinMode) => candidate === raw["join_mode"]),
@@ -349,6 +482,9 @@ export class MeetingRecords {
         }
         if (record.event_id !== undefined) {
             map_fields["event_id"] = record.event_id;
+        }
+        if (record.occurrence_start !== undefined) {
+            map_fields["occurrence_start"] = MeetingJson.date(record.occurrence_start);
         }
         if (record.join_mode !== undefined) {
             map_fields["join_mode"] = record.join_mode;
