@@ -1,4 +1,5 @@
 import { visibility } from "@rollrook-ai/sdk";
+import type { Unsubscribe } from "@rollrook-ai/sdk";
 import type { MeetingRecording } from "../meeting/live-speech.js";
 import type { MeetingPhase, MeetingRecord } from "../meeting/meeting-record.js";
 import { MeetingRecords } from "../meeting/meeting-record.js";
@@ -22,6 +23,8 @@ export class LiveView {
     static readonly SOUND_LEVEL = 0.05;
     /** The steps the rings move in, so a level that barely changes leaves them still. */
     static readonly LEVEL_STEP = 0.05;
+    /** The clock shows seconds, so it ticks each second while the view shows. */
+    static readonly CLOCK_TICK_MS = 1000;
     static readonly LIST_RINGS = [0, 1, 2];
     static readonly MAP_LEAVE_LABELS: Readonly<Record<MeetingPhase, string>> = {
         joining: "Stop Joining",
@@ -55,6 +58,7 @@ export class LiveView {
     private record: MeetingRecord | undefined = undefined;
     /** The level the rings show, or undefined before they show one. */
     private shown_level: number | undefined = undefined;
+    private stop_clock: Unsubscribe | undefined = undefined;
 
     /**
      * @param client - the meetings
@@ -93,7 +97,6 @@ export class LiveView {
                 this.render_recording();
             }
         });
-        setInterval(() => this.render_clock(), 1000);
     }
 
     /**
@@ -132,11 +135,14 @@ export class LiveView {
         }
         this.render_clock();
         this.render_recording();
+        this.stop_clock ??= visibility.every(LiveView.CLOCK_TICK_MS, () => this.render_clock());
     }
 
     /** Stop drawing while the view is not shown. */
     hide(): void {
         this.shown_level = undefined;
+        this.stop_clock?.();
+        this.stop_clock = undefined;
     }
 
     private static swap_text(element: HTMLElement, text: string): void {
