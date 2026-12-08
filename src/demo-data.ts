@@ -14,9 +14,9 @@ import type { MeetingsWorker } from "./meeting/meetings-worker.js";
 import { Secretary } from "./meeting/secretary.js";
 
 /**
- * Made-up meetings for the dev server and the README's screenshots: three
- * past meetings, one with its transcript and minutes and one a guest was
- * refused, written into the mock host's data folder; and, when asked, a
+ * Made-up meetings for the dev server and the README's screenshots: four
+ * past meetings, one with its transcript, minutes and notes, one a guest
+ * was refused, and one added by hand with pasted minutes, written into the mock host's data folder; and, when asked, a
  * live meeting with people speaking in turn, or one the secretary is
  * still getting into.
  */
@@ -29,6 +29,31 @@ export class DemoData {
     static readonly SPEAK_EVERY_MS = 120;
     static readonly TURN_MS = 2600;
     static readonly LIST_PEOPLE = ["Mia Chen", "Leo Park", "Sam Wu"];
+    static readonly MANUAL_ID = "manual-demo-budget";
+    static readonly REVIEW_NOTES = [
+        "Follow up with **Leo** on the protocol surface before Friday.",
+        "",
+        "- [x] Share the model folder layout",
+        "- [ ] Ask Sam how the low-power notice should read",
+    ].join("\n");
+    static readonly PASTED_MINUTES = [
+        "# Q1 budget call",
+        "",
+        "Attendees: Mia Chen, Noah Kim, Priya Shah",
+        "",
+        "## Decisions",
+        "",
+        "- Hosting moves to the shared cluster from **January 15**.",
+        "- Travel stays at last quarter's level; offsites need sign-off.",
+        "",
+        "## Action items",
+        "",
+        "1. Noah drafts the hosting migration plan.",
+        "2. Priya sends the revised forecast by `Dec 12`.",
+        "",
+        "> Revisit the hiring line once the forecast is in.",
+    ].join("\n");
+    static readonly MANUAL_NOTES = "Ask Priya whether the forecast includes the **support contract** renewal.";
 
     /**
      * @param now - the demo's moment
@@ -48,7 +73,10 @@ export class DemoData {
         if (first !== undefined) {
             await files.write(MeetingStore.path(first.id, MeetingTranscript.FILE_NAME), MeetingJson.encode(DemoData.transcript(first).to_json()));
             await MeetingStore.write_summary(first.id, DemoData.summary(now));
+            await MeetingStore.write_notes(first.id, DemoData.REVIEW_NOTES);
         }
+        await MeetingStore.write_pasted_minutes(DemoData.MANUAL_ID, DemoData.PASTED_MINUTES);
+        await MeetingStore.write_notes(DemoData.MANUAL_ID, DemoData.MANUAL_NOTES);
         await storage.set(DemoData.SEEDED_KEY, true);
     }
 
@@ -151,7 +179,18 @@ export class DemoData {
         call.ended_at = new Date(call.started_at.getTime() + 20_000);
         call.refusal = "guests_refused";
         call.outcome = MeetingRunner.refusal_reason("guests_refused", "Ada");
-        return [review, sync, call];
+        review.notes_updated_at = new Date(review.ended_at.getTime() + 10 * DemoData.MINUTE_MS);
+        const budget = MeetingRecords.manual({
+            id: DemoData.MANUAL_ID,
+            index: undefined,
+            title: "Q1 budget call",
+            started_at: day(0, 150),
+            ended_at: day(0, 105),
+            list_attendees: ["Mia Chen", "Noah Kim", "Priya Shah"],
+        });
+        budget.minutes_pasted_at = day(0, 90);
+        budget.notes_updated_at = day(0, 80);
+        return [review, sync, call, budget];
     }
 
     private static transcript(record: MeetingRecord): MeetingTranscript {

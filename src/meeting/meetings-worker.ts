@@ -1,9 +1,8 @@
-import { FailedError, ModelsApi, RollRookError, browser, calendar, events, files, models, raven } from "@rollrook-ai/sdk";
-import type { BrowserCookie, CalendarEvent, LocalModel, ModelPolicy } from "@rollrook-ai/sdk";
+import { FailedError, ModelsApi, PermissionError, RollRookError, UnknownMethodError, browser, calendar, events, files, mentions, models, raven } from "@rollrook-ai/sdk";
+import type { BrowserCookie, CalendarEvent, LocalModel, MentionItem, ModelPolicy } from "@rollrook-ai/sdk";
 import { MeetingFiles } from "../processing/meeting-files.js";
 import { MeetingProcessor } from "../processing/meeting-processor.js";
 import { MeetingSummary } from "../processing/meeting-summary.js";
-import type { MeetingTranscript } from "../processing/meeting-transcript.js";
 import { ProcessingError } from "../processing/processing-error.js";
 import hook_text from "../assets/hook.js?raw";
 import tools_text from "../assets/page-tools.js?raw";
@@ -13,7 +12,10 @@ import type { FramePicture } from "./camera-frame.js";
 import { LiveSpeech } from "./live-speech.js";
 import type { MeetingRecording } from "./live-speech.js";
 import { MeetingError } from "./meeting-error.js";
+import { MeetingIndex } from "./meeting-index.js";
+import { MeetingJson } from "./meeting-json.js";
 import { MeetingLink } from "./meeting-link.js";
+import { MeetingMentions } from "./meeting-mentions.js";
 import { Pause } from "./meeting-page.js";
 import type { MeetingPhase, MeetingRecord, MeetingRequester } from "./meeting-record.js";
 import { MeetingRecords } from "./meeting-record.js";
@@ -22,7 +24,7 @@ import type { MeetingRunOutcome } from "./meeting-runner.js";
 import { MeetingCall } from "./meeting-selectors.js";
 import type { MeetingSelectors } from "./meeting-selectors.js";
 import { MeetingStore } from "./meeting-store.js";
-import type { MeetingToolHost } from "./meeting-tools.js";
+import type { MeetingContents, MeetingToolHost } from "./meeting-tools.js";
 import { MeetingsSync } from "./meetings-sync.js";
 import type { MeetingCommand, MeetingsState, ReadyModel, SyncMessage, UpcomingEvent } from "./meetings-sync.js";
 import type { ScheduledJoin } from "./scheduled-join.js";
@@ -53,6 +55,12 @@ export class MeetingsWorker implements MeetingToolHost {
     static readonly BROADCAST_DELAY_MS = 40;
     static readonly RECORDING_EVERY_MS = 250;
     static readonly SAVE_DELAY_MS = 400;
+    /** The longest title a meeting added by hand may have. */
+    static readonly TITLE_LENGTH_MAX = 200;
+    /** The most notes or pasted minutes a meeting keeps, in characters. */
+    static readonly TEXT_LENGTH_MAX = 400_000;
+    /** A meeting added by hand's id, as `MeetingRecords.manual_id` makes it. */
+    static readonly MANUAL_ID_PATTERN = /^manual-[0-9-]+$/;
     static readonly DAY_MS = 86_400_000;
     static readonly SPEECH_KIND = "speech-to-text";
     static readonly NO_MODEL_PREFIX = "no model";
@@ -84,6 +92,11 @@ export class MeetingsWorker implements MeetingToolHost {
     private schedule_timer: ReturnType<typeof setTimeout> | undefined = undefined;
     private recording_timer: ReturnType<typeof setInterval> | undefined = undefined;
     private camera_chain: Promise<void> = Promise.resolve();
+    private index_chain: Promise<unknown> = Promise.resolve();
+    /** The mention items last published, as JSON, so an unchanged list is not sent again. */
+    private published_mentions = "";
+    /** Whether this RollRook takes mention items; false once it refused them. */
+    private is_mentioning = true;
     private readonly map_selectors: Map<string, MeetingSelectors> = MeetingCall.read(selectors_json);
     private readonly accounts = new SecretaryAccounts({
         host: {
@@ -200,10 +213,12 @@ export class MeetingsWorker implements MeetingToolHost {
         return chosen?.title;
     }
 
-    async read_documents(meeting_id: string): Promise<{ transcript: MeetingTranscript | undefined; summary: MeetingSummary | undefined }> {
+    async read_documents(meeting_id: string): Promise<MeetingContents> {
         return {
             transcript: await MeetingStore.read_transcript(meeting_id),
             summary: await MeetingStore.read_summary(meeting_id),
+            notes: await MeetingStore.read_notes(meeting_id),
+            pasted_minutes: await MeetingStore.read_pasted_minutes(meeting_id),
         };
     }
 
@@ -219,6 +234,8 @@ export class MeetingsWorker implements MeetingToolHost {
         }
         try {
             await this.run_command(message.command);
+            this.broadcast_now();
+            await MeetingsSync.send({ type: "done", command_id: message.command_id });
         } catch (err: unknown) {
             if (!(err instanceof MeetingError || err instanceof RollRookError)) {
                 throw err;
@@ -308,6 +325,15 @@ export class MeetingsWorker implements MeetingToolHost {
             case "refresh_upcoming":
                 await this.refresh_upcoming();
                 break;
+            case "create_meeting":
+                await this.create_meeting(command);
+                break;
+            case "notes":
+                await this.write_notes(command.meeting_id, command.text);
+                break;
+            case "minutes":
+                await this.write_minutes(command.meeting_id, command.text);
+                break;
             default:
                 break;
         }
@@ -325,6 +351,122 @@ export class MeetingsWorker implements MeetingToolHost {
         clearTimeout(this.broadcast_timer);
         this.broadcast_timer = undefined;
         MeetingsSync.send({ type: "state", state: this.state }).catch((err: unknown) => console.error(err));
+        this.publish_mentions().catch((err: unknown) => console.error(err));
+    }
+
+    /** Offer the meetings to `@` in the assistant, when they changed and this RollRook takes them. */
+    private async publish_mentions(): Promise<void> {
+        if (!this.is_mentioning) {
+            return;
+        }
+        const list_items: MentionItem[] = MeetingMentions.items(this.all_meetings());
+        const published = JSON.stringify(list_items);
+        if (published === this.published_mentions) {
+            return;
+        }
+        this.published_mentions = published;
+        try {
+            await mentions.publish(list_items);
+        } catch (err: unknown) {
+            if (err instanceof UnknownMethodError || err instanceof PermissionError) {
+                this.is_mentioning = false;
+                return;
+            }
+            throw err;
+        }
+    }
+
+    /**
+     * @returns every meeting kept, the live one first
+     */
+    private all_meetings(): MeetingRecord[] {
+        const live = this.live;
+        return live === undefined ? this.list_meetings : [live, ...this.list_meetings.filter((record: MeetingRecord) => record.id !== live.id)];
+    }
+
+    /**
+     * Give the next meeting index, keeping the next number before it is used, one at a time.
+     *
+     * @returns the index
+     */
+    private allocate_index(): Promise<string> {
+        const allocated = this.index_chain.then(async () => {
+            const next = MeetingIndex.next(await MeetingStore.read_index_counter(), this.all_meetings());
+            await MeetingStore.write_index_counter(next + 1);
+            return MeetingIndex.format(next);
+        });
+        this.index_chain = allocated.catch(() => undefined);
+        return allocated;
+    }
+
+    /** Give every meeting kept without an index one, oldest first: those kept before indices, once. */
+    private async index_meetings(): Promise<void> {
+        const next = MeetingIndex.next(await MeetingStore.read_index_counter(), this.list_meetings);
+        const list_given = MeetingIndex.assign_missing(this.list_meetings, next);
+        if (list_given.length === 0) {
+            return;
+        }
+        await MeetingStore.write_index_counter(next + list_given.length);
+        for (const record of list_given) {
+            await MeetingStore.save(record);
+        }
+    }
+
+    // Meetings added by hand, notes and pasted minutes
+
+    private async create_meeting(command: Extract<MeetingCommand, { type: "create_meeting" }>): Promise<void> {
+        const title = [...command.title.trim()].slice(0, MeetingsWorker.TITLE_LENGTH_MAX).join("");
+        const started_at = MeetingJson.read_date(command.started_at);
+        const ended_at = command.ended_at === undefined ? undefined : MeetingJson.read_date(command.ended_at);
+        if (title === "") {
+            throw new MeetingError("a meeting needs a title");
+        }
+        if (started_at === undefined) {
+            throw new MeetingError("a meeting needs the time it started");
+        }
+        if (ended_at !== undefined && ended_at < started_at) {
+            throw new MeetingError("a meeting cannot end before it starts");
+        }
+        if (!MeetingsWorker.MANUAL_ID_PATTERN.test(command.meeting_id) || this.all_meetings().some((record: MeetingRecord) => record.id === command.meeting_id)) {
+            throw new MeetingError("that meeting is kept already");
+        }
+        const record = MeetingRecords.manual({
+            id: command.meeting_id,
+            index: await this.allocate_index(),
+            title,
+            started_at,
+            ended_at,
+            list_attendees: Array.isArray(command.list_attendees) ? command.list_attendees.filter((name: unknown): name is string => typeof name === "string") : [],
+        });
+        await MeetingStore.save(record);
+        this.list_meetings = [...this.list_meetings, record].sort((first: MeetingRecord, second: MeetingRecord) => second.started_at.getTime() - first.started_at.getTime());
+        this.changed();
+    }
+
+    private kept(meeting_id: string): MeetingRecord {
+        const record = this.all_meetings().find((candidate: MeetingRecord) => candidate.id === meeting_id);
+        if (record === undefined) {
+            throw new MeetingError("that meeting is no longer kept");
+        }
+        return record;
+    }
+
+    private async write_notes(meeting_id: string, text: string): Promise<void> {
+        const record = this.kept(meeting_id);
+        const kept_text = String(text).slice(0, MeetingsWorker.TEXT_LENGTH_MAX);
+        await MeetingStore.write_notes(meeting_id, kept_text);
+        record.notes_updated_at = kept_text.trim() === "" ? undefined : new Date();
+        await MeetingStore.save(record);
+        this.changed();
+    }
+
+    private async write_minutes(meeting_id: string, text: string): Promise<void> {
+        const record = this.kept(meeting_id);
+        const kept_text = String(text).slice(0, MeetingsWorker.TEXT_LENGTH_MAX);
+        await MeetingStore.write_pasted_minutes(meeting_id, kept_text);
+        record.minutes_pasted_at = kept_text.trim() === "" ? undefined : new Date();
+        await MeetingStore.save(record);
+        this.changed();
     }
 
     // Settings and the picture
@@ -452,6 +594,7 @@ export class MeetingsWorker implements MeetingToolHost {
             list_read.push(record);
         }
         this.list_meetings = list_read.sort((first: MeetingRecord, second: MeetingRecord) => second.started_at.getTime() - first.started_at.getTime());
+        await this.index_meetings();
     }
 
     private async apply_retention(): Promise<void> {
@@ -490,7 +633,9 @@ export class MeetingsWorker implements MeetingToolHost {
         }
         const join_mode = options.join_mode ?? Secretary.join_mode(this.settings, link.platform);
         const display_name = Secretary.display_name(this.settings);
+        const index = await this.allocate_index();
         const record = MeetingRecords.start({
+            index,
             link,
             title: options.title ?? MeetingRecords.default_title(link),
             event_id: options.event_id,
@@ -560,7 +705,7 @@ export class MeetingsWorker implements MeetingToolHost {
             if (join_mode === "guest" || this.accounts.sign_in === undefined) {
                 await SecretaryWindow.hide(profile);
             }
-            if (join_mode === "guest") {
+            if (join_mode === "guest" && started.link !== undefined) {
                 await this.sign_out_guest(SecretaryServices.of_platform(started.link.platform));
             }
             outcome = await runner.run();
@@ -692,6 +837,13 @@ export class MeetingsWorker implements MeetingToolHost {
     }
 
     private async process(record: MeetingRecord): Promise<void> {
+        const link = record.link;
+        if (link === undefined) {
+            record.transcript_state = undefined;
+            record.summary_state = undefined;
+            this.update(record);
+            return;
+        }
         if (record.transcript_state !== "done") {
             record.transcript_state = "working";
             record.step_problem = undefined;
@@ -700,7 +852,7 @@ export class MeetingsWorker implements MeetingToolHost {
             try {
                 const transcript = await MeetingProcessor.run({
                     folder: MeetingStore.folder(record.id),
-                    platform: record.link.platform,
+                    platform: link.platform,
                     secretary_name: record.secretary_name,
                     title: record.title,
                     model_id: chosen?.id,

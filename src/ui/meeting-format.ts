@@ -96,7 +96,7 @@ export class MeetingFormat {
      * @returns its detail's metadata line: service, day and length
      */
     static metadata(record: MeetingRecord, now: Date): string {
-        const list_parts = [record.link.platform_title, MeetingFormat.long(record.started_at)];
+        const list_parts = [MeetingRecords.where(record), MeetingFormat.long(record.started_at)];
         const duration = MeetingRecords.duration(record, now);
         if (duration !== undefined) {
             list_parts.push(MeetingFormat.minutes(duration));

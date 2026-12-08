@@ -10,6 +10,7 @@ import { HomeView } from "./ui/home-view.js";
 import { LiveView } from "./ui/live-view.js";
 import { MeetingDetail } from "./ui/meeting-detail.js";
 import { MeetingList } from "./ui/meeting-list.js";
+import { NewMeetingView } from "./ui/new-meeting-view.js";
 import type { MeetingListHost } from "./ui/meeting-list.js";
 
 if (import.meta.env.DEV) {
@@ -26,10 +27,12 @@ class MeetingsPage implements MeetingListHost {
 
     readonly client = new MeetingsClient();
     selected_id: string | undefined = undefined;
+    is_adding = false;
     private readonly list = new MeetingList(this);
     private readonly home = new HomeView(this.client, () => this.open_settings());
     private readonly live = new LiveView(this.client);
     private readonly detail = new MeetingDetail(this.client, () => this.select(undefined));
+    private readonly adding = new NewMeetingView(this.client, (meeting_id: string | undefined) => this.added(meeting_id));
     private readonly content = Dom.element("main", "content-pane");
     private shown: HTMLElement | undefined = undefined;
     /** The live meeting the page showed last, so a join that fails stays in view with why. */
@@ -46,13 +49,22 @@ class MeetingsPage implements MeetingListHost {
             }
         });
         events.on("visibility", (change) => {
+            if (!change.is_shown) {
+                this.detail.flush();
+            }
             if (change.is_shown) {
-                this.client.read_people().catch((err: unknown) => console.error(err));
+                this.client.read_people().then(() => this.adding.render_people()).catch((err: unknown) => console.error(err));
                 this.client.send({ type: "refresh_upcoming" }).catch((err: unknown) => console.error(err));
             }
         });
         document.addEventListener("keydown", (event: KeyboardEvent) => {
-            if (event.key === "Escape" && this.selected_id !== undefined && !(event.target instanceof HTMLInputElement)) {
+            if (
+                event.key === "Escape"
+                && this.selected_id !== undefined
+                && !this.is_adding
+                && !(event.target instanceof HTMLInputElement)
+                && !(event.target instanceof HTMLTextAreaElement)
+            ) {
                 this.select(undefined);
             }
         });
@@ -65,7 +77,27 @@ class MeetingsPage implements MeetingListHost {
     }
 
     select(meeting_id: string | undefined): void {
+        this.detail.flush();
+        this.is_adding = false;
         this.selected_id = meeting_id;
+        this.render();
+    }
+
+    add_meeting(): void {
+        if (this.is_adding) {
+            return;
+        }
+        this.detail.flush();
+        this.is_adding = true;
+        this.adding.reset(new Date());
+        this.render();
+    }
+
+    private added(meeting_id: string | undefined): void {
+        this.is_adding = false;
+        if (meeting_id !== undefined) {
+            this.selected_id = meeting_id;
+        }
         this.render();
     }
 
@@ -94,7 +126,10 @@ class MeetingsPage implements MeetingListHost {
         this.shown_live_id = live !== undefined && (this.selected_id === undefined || this.selected_id === live.id) ? live.id : undefined;
         const selected = state.list_meetings.find((record) => record.id === this.selected_id);
         let view: HTMLElement;
-        if (live !== undefined && (this.selected_id === undefined || this.selected_id === live.id)) {
+        if (this.is_adding) {
+            view = this.adding.element;
+            this.swap(view);
+        } else if (live !== undefined && (this.selected_id === undefined || this.selected_id === live.id)) {
             view = this.live.element;
             this.swap(view);
             this.live.show(live);

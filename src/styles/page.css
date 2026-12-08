@@ -1119,3 +1119,488 @@ button.minutes-toggle:active {
     color: var(--rr-secondary-text);
     font-size: 12px;
 }
+
+/* Search and adding by hand */
+
+.search-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding: 8px 12px 0;
+}
+
+.search-icon {
+    position: absolute;
+    left: 20px;
+    width: 13px;
+    height: 13px;
+    color: var(--rr-secondary-text);
+    pointer-events: none;
+}
+
+input.search-field {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding-left: 26px;
+    padding-right: 26px;
+    border-color: transparent;
+    background: var(--ink-wash);
+}
+
+input.search-field::-webkit-search-cancel-button {
+    display: none;
+}
+
+button.search-clear {
+    position: absolute;
+    right: 14px;
+    width: 22px;
+    height: 22px;
+    padding: 5px;
+}
+
+button.icon-button.is-active {
+    background: var(--ink-tint);
+    color: var(--rr-text);
+}
+
+/* Detail: index and id */
+
+.detail-part {
+    display: contents;
+}
+
+.detail-ids {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+button.id-button {
+    gap: 5px;
+    height: 22px;
+    padding: 0 7px 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--ink-wash);
+    box-shadow: none;
+    color: var(--rr-secondary-text);
+    font: 500 12px/1 ui-monospace, "SF Mono", Menlo, monospace;
+    font-feature-settings: var(--tabular);
+}
+
+button.id-button.index-chip {
+    background: var(--ink-tint);
+    color: var(--rr-text);
+    font-weight: 600;
+}
+
+button.id-button:hover {
+    background: var(--ink-fill);
+    color: var(--rr-text);
+}
+
+.id-text {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+.id-icon {
+    width: 11px;
+    height: 11px;
+    opacity: 0.55;
+    transition: opacity 160ms var(--rr-ease);
+}
+
+button.id-button:hover .id-icon {
+    opacity: 1;
+}
+
+/* Sections with a head */
+
+.section-head,
+.notes-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    margin-bottom: 6px;
+}
+
+.section-head .detail-section-title,
+.notes-head .detail-section-title {
+    margin: 0;
+}
+
+.source-pill {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--ink-tint);
+    color: var(--rr-text);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+button.minutes-toggle .source-pill {
+    margin-left: 2px;
+}
+
+/* Notes */
+
+textarea.notes-area,
+textarea.minutes-area {
+    display: block;
+    min-height: 84px;
+    padding: 12px 14px;
+    overflow: hidden;
+    border: var(--hairline);
+    border-radius: 12px;
+    background: transparent;
+    font-size: 14px;
+    line-height: 1.55;
+    resize: none;
+    transition: border-color 160ms var(--rr-ease), box-shadow 160ms var(--rr-ease);
+}
+
+.notes-preview {
+    padding: 12px 14px;
+    border: var(--hairline);
+    border-radius: 12px;
+    cursor: text;
+    transition: border-color 160ms var(--rr-ease), background-color 160ms var(--rr-ease);
+    animation: home-in 200ms var(--ease-out);
+}
+
+.notes-preview:hover {
+    border-color: color-mix(in srgb, var(--rr-text) 18%, transparent);
+    background: var(--ink-wash);
+}
+
+.notes-preview:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--rr-focus);
+}
+
+textarea.notes-area:hover:not(:focus) {
+    border-color: color-mix(in srgb, var(--rr-text) 18%, transparent);
+}
+
+textarea.minutes-area {
+    min-height: 160px;
+    font: 13px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+textarea.notes-area:disabled {
+    opacity: 0.5;
+}
+
+.minutes-edit-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.pasted-minutes {
+    animation: home-in 260ms var(--ease-out);
+}
+
+button.paste-button {
+    align-self: flex-start;
+    gap: 7px;
+    height: 30px;
+    padding: 0 12px 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--ink-wash);
+    box-shadow: none;
+}
+
+button.paste-button:hover {
+    background: var(--ink-tint);
+}
+
+.paste-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.pasted-body {
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--tile);
+}
+
+/* Markdown */
+
+.markdown {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+.markdown > :first-child {
+    margin-top: 0;
+}
+
+.md-paragraph {
+    margin: 0;
+}
+
+.md-heading {
+    margin-top: 6px;
+    font-weight: 650;
+    line-height: 1.3;
+}
+
+.md-heading-1 {
+    font-size: 17px;
+}
+
+.md-heading-2 {
+    font-size: 15px;
+}
+
+.md-heading-3 {
+    font-size: 14px;
+}
+
+.md-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 0;
+    padding-left: 20px;
+}
+
+ul.md-list {
+    list-style: none;
+    padding-left: 14px;
+}
+
+ul.md-list > .md-item {
+    position: relative;
+}
+
+ul.md-list > .md-item:not(.is-task)::before {
+    content: "";
+    position: absolute;
+    top: 0.68em;
+    left: -12px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--rr-secondary-text);
+}
+
+ol.md-list > .md-item::marker {
+    color: var(--rr-secondary-text);
+    font-feature-settings: var(--tabular);
+}
+
+.md-item.is-task {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-left: -14px;
+}
+
+.md-check {
+    position: relative;
+    top: 2px;
+    flex: none;
+    width: 13px;
+    height: 13px;
+    border: 1.5px solid color-mix(in srgb, var(--rr-text) 35%, transparent);
+    border-radius: 4px;
+}
+
+.md-check.is-done {
+    border-color: var(--rr-accent);
+    background: var(--rr-accent);
+}
+
+.md-check.is-done::after {
+    content: "";
+    position: absolute;
+    top: 0.5px;
+    left: 3.5px;
+    width: 3px;
+    height: 6.5px;
+    border: solid var(--rr-on-accent);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+}
+
+.md-quote {
+    margin: 0;
+    padding: 2px 0 2px 12px;
+    border-left: 2px solid color-mix(in srgb, var(--rr-text) 22%, transparent);
+    color: var(--rr-secondary-text);
+}
+
+.md-rule {
+    width: 100%;
+    margin: 4px 0;
+}
+
+pre.md-code {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+code.md-inline-code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--ink-tint);
+    font-size: 12.5px;
+}
+
+a.md-link {
+    cursor: pointer;
+}
+
+/* Adding a meeting by hand */
+
+.new-meeting-view {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.new-meeting-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 560px;
+    padding: 24px 28px 32px;
+    animation: home-in 280ms var(--ease-out);
+}
+
+.new-meeting-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 2px;
+}
+
+.new-meeting-icon {
+    width: 20px;
+    height: 20px;
+}
+
+label.form-label {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 0;
+}
+
+.form-label-text {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.form-row {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr 1fr;
+    gap: 10px;
+}
+
+input.form-field,
+select.form-field {
+    height: 30px;
+    border-radius: 8px;
+}
+
+.attendee-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 3px 4px;
+    border: 0.5px solid var(--rr-separator);
+    border-radius: 8px;
+    background: var(--rr-field);
+    transition: border-color 120ms var(--rr-ease), box-shadow 120ms var(--rr-ease);
+}
+
+.attendee-box:focus-within {
+    border-color: color-mix(in srgb, var(--rr-accent) 40%, transparent);
+    box-shadow: 0 0 0 3px var(--rr-focus);
+}
+
+.attendee-chips {
+    display: contents;
+}
+
+.attendee-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 2px 0 3px;
+    border-radius: 999px;
+    background: var(--ink-tint);
+    font-size: 12px;
+    font-weight: 500;
+    animation: chip-in 220ms var(--spring);
+}
+
+@keyframes chip-in {
+    from {
+        opacity: 0;
+        transform: scale(0.85);
+    }
+}
+
+button.icon-button.chip-remove {
+    width: 18px;
+    height: 18px;
+    padding: 4px;
+    border-radius: 50%;
+}
+
+input.form-field.attendee-field {
+    flex: 1;
+    min-width: 140px;
+    height: 26px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+textarea.form-field.minutes-field {
+    min-height: 120px;
+    border-radius: 8px;
+    font: 13px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+    resize: none;
+}
+
+.form-actions {
+    display: flex;
+    gap: 8px;
+}
+
+button.quiet-button,
+.form-actions button,
+.minutes-edit-actions button {
+    height: 28px;
+    padding: 0 14px;
+}
+
+input.attendee-field::-webkit-calendar-picker-indicator {
+    display: none !important;
+}

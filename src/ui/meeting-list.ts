@@ -1,5 +1,7 @@
 import { MeetingLink } from "../meeting/meeting-link.js";
+import { MeetingIndex } from "../meeting/meeting-index.js";
 import type { MeetingRecord } from "../meeting/meeting-record.js";
+import { MeetingRecords } from "../meeting/meeting-record.js";
 import type { MeetingsState, UpcomingEvent } from "../meeting/meetings-sync.js";
 import type { ScheduledJoin } from "../meeting/scheduled-join.js";
 import { Secretary } from "../meeting/secretary.js";
@@ -14,14 +16,17 @@ import { Menu } from "./menu.js";
 export interface MeetingListHost {
     readonly client: MeetingsClient;
     readonly selected_id: string | undefined;
+    readonly is_adding: boolean;
     select(meeting_id: string | undefined): void;
     open_settings(): void;
+    add_meeting(): void;
 }
 
 /**
  * The column at the left of the page: a field to send the secretary to a
  * meeting by its link, the meeting it is in now, the calendar's meetings
- * ahead it can be invited to, and the meetings it attended.
+ * ahead it can be invited to, and the meetings it attended or the user
+ * added by hand, found by title, index or attendee.
  */
 export class MeetingList {
     static readonly UPCOMING_SHOWN = 5;
@@ -30,6 +35,9 @@ export class MeetingList {
     private readonly field = Dom.element("input", "join-field");
     private readonly join_button = Dom.element("button", "rr-primary join-button", "Join");
     private readonly scroller = Dom.element("div", "list-scroller");
+    private readonly search = Dom.element("input", "search-field");
+    private readonly search_clear = Dom.icon_button(Icons.CLOSE, "Clear the search", "icon-button search-clear");
+    private readonly add_button = Dom.icon_button(Icons.PLUS, "Add a meeting by hand, to keep its minutes and notes");
     private readonly map_rows = new Map<string, HTMLElement>();
     private readonly host: MeetingListHost;
     private is_upcoming_open = false;
@@ -42,7 +50,8 @@ export class MeetingList {
         const header = Dom.element("header", "list-header");
         const settings = Dom.icon_button(Icons.SETTINGS, "Settings");
         settings.addEventListener("click", () => host.open_settings());
-        header.append(Dom.element("h1", "list-title", "Meetings"), Dom.element("span", "rr-grow"), settings);
+        this.add_button.addEventListener("click", () => host.add_meeting());
+        header.append(Dom.element("h1", "list-title", "Meetings"), Dom.element("span", "rr-grow"), this.add_button, settings);
         const join_row = Dom.element("form", "join-row");
         this.field.type = "text";
         this.field.placeholder = "Meet or Zoom link";
@@ -56,7 +65,45 @@ export class MeetingList {
             event.preventDefault();
             this.join().catch((err: unknown) => console.error(err));
         });
-        this.element.append(header, join_row, this.scroller);
+        const search_row = Dom.element("div", "search-row");
+        this.search.type = "search";
+        this.search.placeholder = "Search";
+        this.search.spellcheck = false;
+        this.search.autocomplete = "off";
+        this.search.setAttribute("aria-label", "Search meetings by title, index or attendee");
+        this.search.addEventListener("input", () => this.render());
+        this.search.addEventListener("keydown", (event: KeyboardEvent) => {
+            if (event.key === "Escape" && this.search.value !== "") {
+                event.preventDefault();
+                event.stopPropagation();
+                this.search.value = "";
+                this.render();
+            }
+        });
+        this.search_clear.addEventListener("click", () => {
+            this.search.value = "";
+            this.render();
+            this.search.focus();
+        });
+        search_row.append(Dom.icon(Icons.SEARCH, "search-icon"), this.search, this.search_clear);
+        this.element.append(header, join_row, search_row, this.scroller);
+    }
+
+    /**
+     * @param record - a meeting
+     * @param query - what the user searched for, lowercased and trimmed
+     * @returns whether its title, index, id or an attendee holds every word searched
+     */
+    static matches(record: MeetingRecord, query: string): boolean {
+        if (query === "") {
+            return true;
+        }
+        const haystack = [record.title, record.index ?? "", record.id, ...record.list_participants].join("\n").toLowerCase();
+        const number = MeetingIndex.number_of(query);
+        if (number !== undefined && record.index !== undefined && MeetingIndex.number_of(record.index) === number) {
+            return true;
+        }
+        return query.split(/\s+/).every((word: string) => haystack.includes(word));
     }
 
     /** Show the state as it is now. */
@@ -67,7 +114,17 @@ export class MeetingList {
             return;
         }
         const now = new Date();
+        const query = this.search.value.trim().toLowerCase();
+        this.search_clear.hidden = query === "";
+        this.add_button.classList.toggle("is-active", this.host.is_adding);
         const list_sections: HTMLElement[] = [];
+        if (query !== "") {
+            const list_found = state.list_meetings
+                .filter((record: MeetingRecord) => MeetingList.matches(record, query))
+                .map((record: MeetingRecord) => this.past_row(record, now));
+            this.scroller.replaceChildren(list_found.length > 0 ? this.section("Found", list_found) : Dom.element("div", "list-empty", "No meetings found"));
+            return;
+        }
         if (state.live !== undefined) {
             list_sections.push(this.section("Now", [this.live_row(state.live)]));
         }
@@ -138,12 +195,16 @@ export class MeetingList {
         const row = this.row(record.id, "list-row");
         const button = this.row_button(row, record.id);
         const is_working = record.transcript_state === "working" || record.summary_state === "working";
-        const icon = Dom.icon(record.phase === "failed" ? Icons.FAILED : Icons.VIDEO, "row-icon");
+        const icon = Dom.icon(record.phase === "failed" ? Icons.FAILED : record.origin === "manual" ? Icons.NOTEBOOK : Icons.VIDEO, "row-icon");
+        if (record.origin === "manual") {
+            icon.title = MeetingRecords.MANUAL_TITLE;
+        }
         if (is_working) {
             icon.classList.add("is-working");
             icon.title = record.transcript_state === "working" ? "Transcribing" : "Writing the minutes";
         }
-        button.replaceChildren(icon, MeetingList.texts(record.title, MeetingFormat.row_detail(record, now)));
+        const detail = [record.index, MeetingFormat.row_detail(record, now)].filter((part: string | undefined) => part !== undefined).join(MeetingFormat.SEPARATOR);
+        button.replaceChildren(icon, MeetingList.texts(record.title, detail));
         button.oncontextmenu = (event: MouseEvent) => {
             event.preventDefault();
             Menu.open({ x: event.clientX, y: event.clientY }, [

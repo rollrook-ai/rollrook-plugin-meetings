@@ -14,6 +14,10 @@ export interface MeetingDocuments {
     key: string;
     transcript: MeetingTranscript | undefined;
     summary: MeetingSummary | undefined;
+    /** The user's notes, empty when there are none. */
+    notes: string;
+    /** The minutes the user pasted, or undefined when none were. */
+    pasted_minutes: string | undefined;
 }
 
 /**
@@ -125,7 +129,12 @@ export class MeetingsClient {
      * @returns what is read so far, undefined while it is being read the first time
      */
     documents(record: MeetingRecord): MeetingDocuments | undefined {
-        const key = `${record.transcript_state ?? "-"}/${record.summary_state ?? "-"}`;
+        const key = [
+            record.transcript_state ?? "-",
+            record.summary_state ?? "-",
+            record.notes_updated_at?.getTime() ?? "-",
+            record.minutes_pasted_at?.getTime() ?? "-",
+        ].join("/");
         const known = this.map_documents.get(record.id);
         if ((known === undefined || known.key !== key) && !this.set_reading.has(record.id)) {
             this.set_reading.add(record.id);
@@ -178,7 +187,9 @@ export class MeetingsClient {
     private async read_documents(meeting_id: string, key: string): Promise<void> {
         const transcript = await MeetingStore.read_transcript(meeting_id);
         const summary = await MeetingStore.read_summary(meeting_id);
-        this.map_documents.set(meeting_id, { key, transcript, summary });
+        const notes = await MeetingStore.read_notes(meeting_id);
+        const pasted_minutes = await MeetingStore.read_pasted_minutes(meeting_id);
+        this.map_documents.set(meeting_id, { key, transcript, summary, notes, pasted_minutes });
         this.notify();
     }
 
@@ -245,6 +256,8 @@ export class MeetingsClient {
             }
         } else if (message.type === "refused") {
             this.map_waiting.get(message.command_id)?.(message.message);
+        } else if (message.type === "done") {
+            this.map_waiting.get(message.command_id)?.(undefined);
         }
     }
 

@@ -12,6 +12,8 @@ import { Icons } from "./icons.js";
 import { Marks } from "./marks.js";
 import { MeetingFormat } from "./meeting-format.js";
 import { Menu } from "./menu.js";
+import { NotesEditor } from "./notes-editor.js";
+import { PastedMinutes } from "./pasted-minutes.js";
 import { Segmented } from "./segmented.js";
 
 /** Someone the detail lists: who spoke, who was seen, who was invited. */
@@ -23,9 +25,10 @@ export interface MeetingParticipant {
 }
 
 /**
- * A meeting the secretary attended: what it was, where its transcript and
- * minutes stand, and either its summary (overview, facts, participants,
- * conversation, minutes) or its transcript.
+ * A meeting the secretary attended or the user added by hand: what it was,
+ * its index, where its transcript and minutes stand, and either its summary
+ * (overview, facts, pasted minutes, the user's notes, participants,
+ * conversation, the assistant's minutes) or its transcript.
  */
 export class MeetingDetail {
     static readonly MAP_REQUESTERS: Readonly<Record<MeetingRequester, string>> = {
@@ -34,11 +37,17 @@ export class MeetingDetail {
         calendar: "Calendar invite",
     };
     static readonly COPIED_MS = 1600;
+    static readonly ASSISTANT_SOURCE = "By the assistant";
 
     readonly element = Dom.element("div", "detail-view");
     private readonly scroller = Dom.element("div", "detail-scroller");
     private readonly content = Dom.element("div", "detail-content");
     private readonly minutes_host = Dom.element("div", "minutes-host");
+    private readonly upper = Dom.element("div", "detail-part");
+    private readonly lower = Dom.element("div", "detail-part");
+    private readonly notes: NotesEditor;
+    private readonly pasted: PastedMinutes;
+    private copied_key: string | undefined = undefined;
     private readonly tabs: Segmented;
     private readonly client: MeetingsClient;
     private tab: "summary" | "transcript" = "summary";
@@ -61,8 +70,20 @@ export class MeetingDetail {
                 this.client_changed();
             },
         });
+        this.notes = new NotesEditor((meeting_id: string, text: string) => this.send_text("notes", meeting_id, text));
+        this.pasted = new PastedMinutes((meeting_id: string, text: string) => this.send_text("minutes", meeting_id, text));
+        this.content.append(this.upper, this.pasted.element, this.notes.element, this.lower);
         this.scroller.append(this.content);
         this.element.append(this.scroller, this.minutes_host);
+    }
+
+    /** Keep the notes typed now, as the page shows something else. */
+    flush(): void {
+        this.notes.flush();
+    }
+
+    private async send_text(type: "notes" | "minutes", meeting_id: string, text: string): Promise<void> {
+        await this.client.send({ type, meeting_id, text });
     }
 
     private last_record: MeetingRecord | undefined = undefined;
@@ -92,20 +113,30 @@ export class MeetingDetail {
         }
         const documents = this.client.documents(record);
         const event = this.client.event(record) ?? undefined;
-        const list_parts: HTMLElement[] = [this.header(record, event), ...this.steps(record, state)];
+        const list_upper: HTMLElement[] = [this.header(record, event), ...this.steps(record, state)];
         const transcript = documents?.transcript;
         if (transcript !== undefined && transcript.list_lines.length > 0) {
             this.tabs.show(this.tab);
-            list_parts.push(this.tabs.element);
+            list_upper.push(this.tabs.element);
         } else {
             this.tab = "summary";
         }
-        if (this.tab === "transcript" && transcript !== undefined) {
-            list_parts.push(...this.transcript_tab(record, transcript));
-        } else {
-            list_parts.push(...this.summary_tab(record, documents, event));
+        const is_summary = !(this.tab === "transcript" && transcript !== undefined);
+        if (is_summary) {
+            const summary_parts = this.summary_tab(record, documents, event);
+            this.upper.replaceChildren(...list_upper, ...summary_parts.list_upper);
+            this.lower.replaceChildren(...summary_parts.list_lower);
+        } else if (transcript !== undefined) {
+            this.upper.replaceChildren(...list_upper);
+            this.lower.replaceChildren(...this.transcript_tab(record, transcript));
         }
-        this.content.replaceChildren(...list_parts);
+        const has_assistant_minutes = documents?.summary?.has_structure === true;
+        this.pasted.show(record.id, documents?.pasted_minutes, documents !== undefined && !has_assistant_minutes);
+        this.notes.show(record.id, documents?.notes);
+        this.notes.element.hidden = !is_summary;
+        if (!is_summary) {
+            this.pasted.element.hidden = true;
+        }
         if (is_new) {
             this.content.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
         }
@@ -116,7 +147,7 @@ export class MeetingDetail {
         const header = Dom.element("header", "detail-header");
         const texts = Dom.element("div", "detail-heading");
         const title = Dom.element("h1", "detail-title", record.title);
-        texts.append(title, Dom.element("div", "detail-metadata", MeetingFormat.metadata(record, new Date())));
+        texts.append(title, Dom.element("div", "detail-metadata", MeetingFormat.metadata(record, new Date())), this.ids(record));
         const state = this.client.state;
         if (record.phase === "failed" && record.refusal !== undefined && state !== undefined) {
             texts.append(this.refusal(record, state));
@@ -141,6 +172,16 @@ export class MeetingDetail {
             Menu.open({ element: more }, [
                 {
                     kind: "item",
+                    label: record.minutes_pasted_at === undefined ? "Paste Minutes…" : "Edit Pasted Minutes…",
+                    icon: Icons.PASTE,
+                    action: () => {
+                        this.tab = "summary";
+                        this.client_changed();
+                        this.pasted.begin_edit();
+                    },
+                },
+                {
+                    kind: "item",
                     label: "Delete Meeting",
                     icon: Icons.TRASH,
                     is_destructive: true,
@@ -156,26 +197,60 @@ export class MeetingDetail {
     }
 
     /**
+     * The meeting's index, the short id the user writes and mentions, and
+     * its internal id, each copied with a click.
+     */
+    private ids(record: MeetingRecord): HTMLElement {
+        const row = Dom.element("div", "detail-ids");
+        const list_ids: [string, string, string][] = [];
+        if (record.index !== undefined) {
+            list_ids.push([record.index, "index-chip", `Copy ${record.index}, the meeting's index; write @${record.index} to Raven to mention it`]);
+        }
+        list_ids.push([record.id, "id-chip", "Copy the meeting's id"]);
+        for (const [text, class_name, tip] of list_ids) {
+            const is_copied = this.copied_key === text && Date.now() < this.copied_until;
+            const chip = Dom.element("button", `id-button ${class_name}`);
+            chip.type = "button";
+            chip.title = tip;
+            chip.append(Dom.element("span", "id-text", text), Dom.icon(is_copied ? Icons.CHECK : Icons.COPY, "id-icon"));
+            chip.addEventListener("click", () => {
+                navigator.clipboard.writeText(text).then(() => {
+                    this.copied_key = text;
+                    this.copied_until = Date.now() + MeetingDetail.COPIED_MS;
+                    this.client_changed();
+                    setTimeout(() => this.client_changed(), MeetingDetail.COPIED_MS);
+                }).catch((err: unknown) => console.error(err));
+            });
+            row.append(chip);
+        }
+        return row;
+    }
+
+    /**
      * A meeting that would not have the secretary as a guest: why, said
      * plainly, and a way in with the service's account when one is signed
      * in, else to the settings where one is; never joined without the user.
      */
     private refusal(record: MeetingRecord, state: MeetingsState): HTMLElement {
-        const service = SecretaryServices.of_platform(record.link.platform);
+        const link = record.link;
+        const panel = Dom.element("div", "refusal-panel");
+        panel.append(Dom.element("span", "refusal-text", MeetingDetail.sentence(record.outcome ?? "")));
+        if (link === undefined) {
+            return panel;
+        }
+        const service = SecretaryServices.of_platform(link.platform);
         const service_title = SecretaryServices.MAP_TITLES[service];
         const account = state.settings.map_accounts[service];
         const name = Secretary.display_name(state.settings);
-        const panel = Dom.element("div", "refusal-panel");
-        panel.append(Dom.element("span", "refusal-text", MeetingDetail.sentence(record.outcome ?? "")));
         const busy = state.live === undefined ? "" : `${name} is in ${state.live.title}; it attends one meeting at a time`;
         if (account?.state === "signedIn" && record.join_mode !== "account") {
-            const shown = record.link.platform === "meet" && account.name !== "" ? account.name : name;
+            const shown = link.platform === "meet" && account.name !== "" ? account.name : name;
             const join = Dom.element("button", "rr-primary", `Join with ${service_title} Account`);
             join.type = "button";
             join.disabled = state.live !== undefined;
             join.title = busy || `${name} joins again with the ${service_title} account ${account.email || account.name}; the meeting shows ${shown}`;
             join.addEventListener("click", () => {
-                this.client.send({ type: "join", link: record.link.url, title: record.title, join_mode: "account" }).catch((err: unknown) => console.error(err));
+                this.client.send({ type: "join", link: link.url, title: record.title, join_mode: "account" }).catch((err: unknown) => console.error(err));
             });
             panel.append(join);
         } else if (account?.state !== "signedIn") {
@@ -254,24 +329,29 @@ export class MeetingDetail {
         return [banner];
     }
 
-    private summary_tab(record: MeetingRecord, documents: MeetingDocuments | undefined, event: CalendarEvent | undefined): HTMLElement[] {
-        const list_parts: HTMLElement[] = [];
+    private summary_tab(
+        record: MeetingRecord,
+        documents: MeetingDocuments | undefined,
+        event: CalendarEvent | undefined,
+    ): { list_upper: HTMLElement[]; list_lower: HTMLElement[] } {
+        const list_upper: HTMLElement[] = [];
+        const list_lower: HTMLElement[] = [];
         const summary = documents?.summary;
         const transcript = documents?.transcript;
         if (summary !== undefined && summary.overview !== "") {
-            list_parts.push(Dom.element("p", "detail-overview", summary.overview));
+            list_upper.push(Dom.element("p", "detail-overview", summary.overview));
         }
-        list_parts.push(this.facts(record, transcript, event));
+        list_upper.push(this.facts(record, transcript, event));
         const list_participants = this.participants(record, transcript, event);
         if (list_participants.length > 0) {
-            list_parts.push(this.section("Participants", this.participant_rows(list_participants)));
+            list_lower.push(this.section(record.origin === "manual" ? "Attendees" : "Participants", this.participant_rows(list_participants)));
         }
         if (transcript !== undefined && transcript.list_lines.length > 0) {
-            list_parts.push(this.section("Conversation", [this.timeline(transcript, list_participants)]));
-        } else if (documents !== undefined) {
-            list_parts.push(MeetingDetail.empty(record, transcript));
+            list_lower.push(this.section("Conversation", [this.timeline(transcript, list_participants)]));
+        } else if (documents !== undefined && record.origin !== "manual") {
+            list_lower.push(MeetingDetail.empty(record, transcript));
         }
-        return list_parts;
+        return { list_upper, list_lower };
     }
 
     private static empty(record: MeetingRecord, transcript: MeetingTranscript | undefined): HTMLElement {
@@ -292,8 +372,12 @@ export class MeetingDetail {
         if (duration !== undefined) {
             list_facts.push(["Length", MeetingFormat.minutes(duration)]);
         }
-        list_facts.push(["Where", `${record.link.platform_title} ${record.link.code}`]);
-        list_facts.push(["Asked by", MeetingDetail.MAP_REQUESTERS[record.requester]]);
+        if (record.link !== undefined) {
+            list_facts.push(["Where", `${record.link.platform_title} ${record.link.code}`]);
+            list_facts.push(["Asked by", MeetingDetail.MAP_REQUESTERS[record.requester]]);
+        } else {
+            list_facts.push(["Kept", MeetingRecords.MANUAL_TITLE]);
+        }
         if (event !== undefined && event.calendar !== "") {
             list_facts.push(["Calendar", event.calendar]);
         }
@@ -433,7 +517,13 @@ export class MeetingDetail {
         toggle.type = "button";
         toggle.title = this.is_minutes_open ? "Fold the minutes" : "Show the minutes";
         toggle.setAttribute("aria-expanded", String(this.is_minutes_open));
-        toggle.append(Dom.icon(Icons.SPARKLES, "minutes-icon"), Dom.element("span", "minutes-title", "Minutes"), Dom.element("span", "rr-grow"), Dom.icon(Icons.CHEVRON_DOWN, "minutes-chevron"));
+        toggle.append(
+            Dom.icon(Icons.SPARKLES, "minutes-icon"),
+            Dom.element("span", "minutes-title", "Minutes"),
+            Dom.element("span", "source-pill", MeetingDetail.ASSISTANT_SOURCE),
+            Dom.element("span", "rr-grow"),
+            Dom.icon(Icons.CHEVRON_DOWN, "minutes-chevron"),
+        );
         toggle.addEventListener("click", () => {
             this.is_minutes_open = !this.is_minutes_open;
             box.classList.toggle("is-open", this.is_minutes_open);

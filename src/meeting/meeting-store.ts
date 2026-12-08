@@ -4,6 +4,7 @@ import { MeetingSummary } from "../processing/meeting-summary.js";
 import { ProcessingError } from "../processing/processing-error.js";
 import { MeetingTranscript } from "../processing/meeting-transcript.js";
 import { MeetingError } from "./meeting-error.js";
+import { MeetingIndex } from "./meeting-index.js";
 import { MeetingJson } from "./meeting-json.js";
 import type { MeetingRecord } from "./meeting-record.js";
 import { MeetingRecords } from "./meeting-record.js";
@@ -16,10 +17,12 @@ import { Secretary } from "./secretary.js";
  * The plugin's data folder: each meeting in `recordings/<id>/` as the
  * native app kept it (`meeting.json`, its tracks and recorder files,
  * `transcript.json`, `transcript.md`, `summary.json`, `join.jsonl`,
- * `screenshots/`), the invitations in `scheduled.json`, the secretary's
+ * `screenshots/`, and the user's own `notes.md` and pasted `minutes.md`),
+ * the invitations in `scheduled.json`, the secretary's
  * picture in `secretary-picture.png` and its camera frame in `camera.png`.
  * The settings live in the plugin's storage under `settings`; a native
- * `legacy-settings.json` is read into them once and deleted.
+ * `legacy-settings.json` is read into them once and deleted. The next
+ * meeting index is kept in storage under `MeetingIndex.COUNTER_KEY`.
  */
 export class MeetingStore {
     static readonly RECORDINGS_FOLDER = "recordings";
@@ -27,6 +30,8 @@ export class MeetingStore {
     static readonly CAMERA_PATH = "camera.png";
     static readonly LEGACY_SETTINGS_PATH = "legacy-settings.json";
     static readonly SETTINGS_KEY = "settings";
+    static readonly NOTES_FILE = "notes.md";
+    static readonly MINUTES_FILE = "minutes.md";
     /** The side of the kept picture, in pixels. */
     static readonly PICTURE_SIDE = 720;
 
@@ -193,6 +198,62 @@ export class MeetingStore {
      */
     static async write_summary(meeting_id: string, summary: MeetingSummary): Promise<void> {
         await files.write(MeetingStore.path(meeting_id, MeetingSummary.FILE_NAME), MeetingJson.encode(summary.to_json()));
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @returns the user's notes on it, empty when it has none
+     */
+    static async read_notes(meeting_id: string): Promise<string> {
+        return await MeetingStore.read_text(MeetingStore.path(meeting_id, MeetingStore.NOTES_FILE)) ?? "";
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @param text - the user's notes on it, Markdown; empty deletes them
+     */
+    static async write_notes(meeting_id: string, text: string): Promise<void> {
+        await MeetingStore.write_or_delete(MeetingStore.path(meeting_id, MeetingStore.NOTES_FILE), text);
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @returns the minutes the user pasted, or undefined when none were
+     */
+    static async read_pasted_minutes(meeting_id: string): Promise<string | undefined> {
+        return MeetingStore.read_text(MeetingStore.path(meeting_id, MeetingStore.MINUTES_FILE));
+    }
+
+    /**
+     * @param meeting_id - a meeting's id
+     * @param text - the minutes the user pasted, Markdown or plain text; empty deletes them
+     */
+    static async write_pasted_minutes(meeting_id: string, text: string): Promise<void> {
+        await MeetingStore.write_or_delete(MeetingStore.path(meeting_id, MeetingStore.MINUTES_FILE), text);
+    }
+
+    /**
+     * @returns the next meeting index kept, or undefined before the first
+     */
+    static async read_index_counter(): Promise<unknown> {
+        return storage.get(MeetingIndex.COUNTER_KEY);
+    }
+
+    /**
+     * @param next - the next meeting index's number
+     */
+    static async write_index_counter(next: number): Promise<void> {
+        await storage.set(MeetingIndex.COUNTER_KEY, next);
+    }
+
+    private static async write_or_delete(path: string, text: string): Promise<void> {
+        if (text.trim() !== "") {
+            await files.write(path, text);
+            return;
+        }
+        if ((await files.stat(path)).exists) {
+            await files.delete(path);
+        }
     }
 
     /**

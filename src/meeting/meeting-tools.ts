@@ -4,12 +4,23 @@ import { MeetingTranscript } from "../processing/meeting-transcript.js";
 import type { SpeakerTurn } from "../processing/meeting-transcript.js";
 import type { MeetingRecording } from "./live-speech.js";
 import { MeetingError } from "./meeting-error.js";
+import { MeetingIndex } from "./meeting-index.js";
 import { MeetingJson } from "./meeting-json.js";
 import { MeetingLink } from "./meeting-link.js";
 import type { MeetingRecord } from "./meeting-record.js";
 import { MeetingRecords } from "./meeting-record.js";
 import type { MeetingSettings, SecretaryService } from "./secretary.js";
 import { Secretary } from "./secretary.js";
+
+/** What is written of a meeting besides its record: the transcript and the assistant's minutes once made, and the user's notes and pasted minutes. */
+export interface MeetingContents {
+    transcript: MeetingTranscript | undefined;
+    summary: MeetingSummary | undefined;
+    /** The user's notes, Markdown; empty when there are none. */
+    notes: string;
+    /** The minutes the user pasted, or undefined when none were. */
+    pasted_minutes: string | undefined;
+}
 
 /** What the tools reach of the background view. */
 export interface MeetingToolHost {
@@ -21,8 +32,8 @@ export interface MeetingToolHost {
     transcription_model_title(): string | undefined;
     join(link: MeetingLink, options: { title: string | undefined; requester: "agent" }): Promise<MeetingRecord>;
     leave(): void;
-    /** A meeting's transcript and minutes, those written. */
-    read_documents(meeting_id: string): Promise<{ transcript: MeetingTranscript | undefined; summary: MeetingSummary | undefined }>;
+    /** What is written of a meeting. */
+    read_documents(meeting_id: string): Promise<MeetingContents>;
 }
 
 /**
@@ -95,12 +106,22 @@ export class MeetingTools {
     static summary(record: MeetingRecord, now: Date): JsonObject {
         const map_fields: JsonObject = {
             id: record.id,
+            index: record.index ?? null,
             title: record.title,
-            service: record.link.platform_title,
+            service: MeetingRecords.where(record),
             phase: record.phase,
             started_at: MeetingJson.date(record.started_at),
             participants: [...record.list_participants],
         };
+        if (record.origin === "manual") {
+            map_fields["added_by_hand"] = true;
+        }
+        if (record.minutes_pasted_at !== undefined) {
+            map_fields["has_pasted_minutes"] = true;
+        }
+        if (record.notes_updated_at !== undefined) {
+            map_fields["has_notes"] = true;
+        }
         if (record.joined_at !== undefined) {
             map_fields["joined_at"] = MeetingJson.date(record.joined_at);
         }
@@ -127,21 +148,31 @@ export class MeetingTools {
     }
 
     /**
-     * A meeting in full for `get`: its summary fields, its minutes and its
-     * transcript, one line per turn, cut at the limit.
+     * A meeting in full for `get`: its summary fields, its minutes (pasted
+     * by the user, written by the assistant, or both, each saying which),
+     * the user's notes, where its transcript stands, and the transcript
+     * itself, one line per turn cut at the limit, only when asked for.
      *
      * @param record - the meeting
-     * @param transcript - its transcript, when written
-     * @param summary - its minutes, when written
+     * @param contents - what is written of it
+     * @param is_transcript_asked - whether to give the transcript
      * @param now - the time durations run to
      * @returns its fields
      */
-    static details(record: MeetingRecord, transcript: MeetingTranscript | undefined, summary: MeetingSummary | undefined, now: Date): JsonObject {
+    static details(record: MeetingRecord, contents: MeetingContents, is_transcript_asked: boolean, now: Date): JsonObject {
         const map_fields = MeetingTools.summary(record, now);
-        if (summary !== undefined) {
-            map_fields["summary"] = summary.to_json();
+        const list_minutes: JsonObject[] = [];
+        if (contents.pasted_minutes !== undefined && contents.pasted_minutes.trim() !== "") {
+            list_minutes.push({ source: "pasted", text: contents.pasted_minutes });
         }
-        if (transcript !== undefined) {
+        if (contents.summary !== undefined) {
+            list_minutes.push({ source: "assistant", ...contents.summary.to_json() });
+        }
+        map_fields["meeting_minutes"] = list_minutes;
+        map_fields["notes"] = contents.notes;
+        const transcript = contents.transcript;
+        map_fields["has_transcript"] = transcript !== undefined && transcript.list_turns.length > 0;
+        if (transcript !== undefined && is_transcript_asked) {
             let text = transcript.list_turns
                 .map((turn: SpeakerTurn) => `[${MeetingTranscript.clock(turn.start)}] ${turn.name}: ${turn.list_texts.join(" ")}`)
                 .join("\n");
@@ -222,11 +253,12 @@ export class MeetingTools {
 
     private async get(input: JsonObject): Promise<ToolResult> {
         const id = typeof input["id"] === "string" ? input["id"] : "";
-        const record = this.host.live?.id === id ? this.host.live : this.host.list_meetings.find((candidate: MeetingRecord) => candidate.id === id);
+        const list_records = this.host.live === undefined ? this.host.list_meetings : [this.host.live, ...this.host.list_meetings];
+        const record = MeetingIndex.find(list_records, id);
         if (record === undefined) {
             throw new MeetingError(`no meeting ${id}`);
         }
-        const documents = await this.host.read_documents(id);
-        return MeetingTools.details(record, documents.transcript, documents.summary, new Date());
+        const contents = await this.host.read_documents(record.id);
+        return MeetingTools.details(record, contents, input["include_transcript"] === true, new Date());
     }
 }

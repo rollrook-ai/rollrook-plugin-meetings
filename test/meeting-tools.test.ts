@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import type { MeetingSummary } from "../src/processing/meeting-summary.js";
 import { MeetingTranscript } from "../src/processing/meeting-transcript.js";
 import type { TranscriptLine } from "../src/processing/meeting-transcript.js";
 import type { MeetingRecording } from "../src/meeting/live-speech.js";
@@ -8,17 +7,22 @@ import type { MeetingLink } from "../src/meeting/meeting-link.js";
 import type { MeetingRecord } from "../src/meeting/meeting-record.js";
 import { MeetingRecords } from "../src/meeting/meeting-record.js";
 import { MeetingTools } from "../src/meeting/meeting-tools.js";
-import type { MeetingToolHost } from "../src/meeting/meeting-tools.js";
+import type { MeetingContents, MeetingToolHost } from "../src/meeting/meeting-tools.js";
 import { MeetingsSync } from "../src/meeting/meetings-sync.js";
 import type { MeetingsState } from "../src/meeting/meetings-sync.js";
 import { MeetingLink as Links } from "../src/meeting/meeting-link.js";
 import { Secretary } from "../src/meeting/secretary.js";
 
-function past(title: string, started_at: Date): MeetingRecord {
+function meet_link(): MeetingLink {
     const link = Links.parse("https://meet.google.com/abc-defg-hij");
     if (link === undefined) {
         throw new Error("no link");
     }
+    return link;
+}
+
+function past(title: string, started_at: Date): MeetingRecord {
+    const link = meet_link();
     const record = MeetingRecords.start({ link, title, event_id: undefined, requester: "user", secretary_name: "Ada", started_at });
     record.phase = "ended";
     record.joined_at = new Date(started_at.getTime() + 20_000);
@@ -54,7 +58,7 @@ class FakeHost implements MeetingToolHost {
     list_meetings: MeetingRecord[] = [];
     list_joined: { link: MeetingLink; title: string | undefined }[] = [];
     has_left = false;
-    documents: { transcript: MeetingTranscript | undefined; summary: MeetingSummary | undefined } = { transcript: undefined, summary: undefined };
+    documents: MeetingContents = { transcript: undefined, summary: undefined, notes: "", pasted_minutes: undefined };
 
     transcription_model_title(): string | undefined {
         return "Whisper Base";
@@ -78,7 +82,7 @@ class FakeHost implements MeetingToolHost {
         this.has_left = true;
     }
 
-    async read_documents(): Promise<{ transcript: MeetingTranscript | undefined; summary: MeetingSummary | undefined }> {
+    async read_documents(): Promise<MeetingContents> {
         return this.documents;
     }
 }
@@ -132,12 +136,15 @@ describe("the assistant's tools", () => {
         const host = new FakeHost();
         const record = past("Review", new Date("2026-11-30T00:53:00Z"));
         host.list_meetings = [record];
-        host.documents = { transcript: transcript(2, "Hello there."), summary: undefined };
+        host.documents = { transcript: transcript(2, "Hello there."), summary: undefined, notes: "", pasted_minutes: undefined };
         const tools = new MeetingTools(host);
-        const short = await tools.run("get", { id: record.id });
+        const without = await tools.run("get", { id: record.id });
+        expect(without["transcript"]).toBeUndefined();
+        expect(without["has_transcript"]).toBe(true);
+        const short = await tools.run("get", { id: record.id, include_transcript: true });
         expect(short["transcript"]).toBe("[00:00] Mia: Hello there.\n[00:10] Leo: Hello there.");
-        host.documents = { transcript: transcript(400, "x".repeat(300)), summary: undefined };
-        const long = await tools.run("get", { id: record.id });
+        host.documents = { transcript: transcript(400, "x".repeat(300)), summary: undefined, notes: "", pasted_minutes: undefined };
+        const long = await tools.run("get", { id: record.id, include_transcript: true });
         const text = String(long["transcript"]);
         expect(text.length).toBe(MeetingTools.TRANSCRIPT_CHARACTER_LIMIT + MeetingTools.CUT_NOTE.length);
         expect(text.endsWith("\n[the rest of the transcript is cut]")).toBe(true);
@@ -145,18 +152,65 @@ describe("the assistant's tools", () => {
     });
 });
 
+describe("meetings added by hand, notes and indices through the tools", () => {
+    test("get finds a meeting by its index, in any case, with its notes and pasted minutes", async () => {
+        const host = new FakeHost();
+        const record = past("Review", new Date("2026-11-30T00:53:00Z"));
+        record.index = "MTG-0042";
+        const manual = MeetingRecords.manual({
+            id: "manual-20261201-090000",
+            index: "MTG-0043",
+            title: "Budget call",
+            started_at: new Date("2026-12-01T01:00:00Z"),
+            ended_at: new Date("2026-12-01T01:45:00Z"),
+            list_attendees: ["Mia Chen", " Leo Park ", "Mia Chen", ""],
+        });
+        host.list_meetings = [manual, record];
+        host.documents = { transcript: undefined, summary: undefined, notes: "- ask about Q1", pasted_minutes: "# Budget\n- approved" };
+        const tools = new MeetingTools(host);
+        const got = await tools.run("get", { id: "mtg-43" });
+        expect(got).toMatchObject({
+            id: "manual-20261201-090000",
+            index: "MTG-0043",
+            title: "Budget call",
+            service: "Added by hand",
+            added_by_hand: true,
+            participants: ["Mia Chen", "Leo Park"],
+            minutes: 45,
+            notes: "- ask about Q1",
+            meeting_minutes: [{ source: "pasted", text: "# Budget\n- approved" }],
+            has_transcript: false,
+        });
+        expect((await tools.run("get", { id: "MTG-0042" }))["id"]).toBe(record.id);
+        await expect(tools.run("get", { id: "MTG-0099" })).rejects.toThrow("no meeting MTG-0099");
+        const listed = await tools.run("list", {});
+        expect(listed["meetings"]).toMatchObject([{ index: "MTG-0043" }, { index: "MTG-0042" }]);
+    });
+});
+
 describe("the views' messages", () => {
     test("a state crosses to the views and back unchanged", () => {
         const record = past("Review", new Date("2026-11-30T00:53:00Z"));
+        record.index = "MTG-0007";
+        record.notes_updated_at = new Date("2026-11-30T02:00:00Z");
+        record.minutes_pasted_at = new Date("2026-11-30T03:00:00Z");
+        const manual = MeetingRecords.manual({
+            id: "manual-20261201-090000",
+            index: "MTG-0008",
+            title: "Budget call",
+            started_at: new Date("2026-12-01T01:00:00Z"),
+            ended_at: undefined,
+            list_attendees: ["Mia Chen"],
+        });
         const settings = Secretary.initial();
         settings.secretary_name = "Ada";
         const state: MeetingsState = {
             settings,
             picture_version: 7,
-            list_meetings: [record],
+            list_meetings: [manual, record],
             live: undefined,
             list_scheduled: [],
-            list_upcoming: [{ event_id: "e1", title: "Launch", starts_at: new Date("2026-12-06T07:00:00Z"), ends_at: new Date("2026-12-06T08:00:00Z"), link: record.link, calendar: "Work" }],
+            list_upcoming: [{ event_id: "e1", title: "Launch", starts_at: new Date("2026-12-06T07:00:00Z"), ends_at: new Date("2026-12-06T08:00:00Z"), link: meet_link(), calendar: "Work" }],
             sign_in: { service: "google", stage: "waiting", message: "", previous: undefined, is_previous_still_signed_in: false },
             list_signing_out: ["zoom"],
             map_account_problems: { google: "Google kept the secretary's browser signed in; try again" },
@@ -173,6 +227,8 @@ describe("the views' messages", () => {
         }
         expect(MeetingsSync.encode_state(message.state)).toEqual(MeetingsSync.encode_state(state));
         expect(message.state.list_upcoming[0]?.link.key).toBe("meet-abc-defg-hij");
+        expect(message.state.list_meetings[0]).toMatchObject({ origin: "manual", link: undefined, index: "MTG-0008" });
+        expect(message.state.list_meetings[1]?.minutes_pasted_at?.toISOString()).toBe("2026-11-30T03:00:00.000Z");
     });
 
     test("messages that are not ours are ignored", () => {

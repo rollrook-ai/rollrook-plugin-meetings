@@ -84,13 +84,17 @@ export type MeetingCommand =
     | { type: "show_sign_in" }
     | { type: "open_name_page"; service: SecretaryService }
     | { type: "refresh_accounts" }
-    | { type: "refresh_upcoming" };
+    | { type: "refresh_upcoming" }
+    | { type: "create_meeting"; meeting_id: string; title: string; started_at: string; ended_at?: string; list_attendees: string[] }
+    | { type: "notes"; meeting_id: string; text: string }
+    | { type: "minutes"; meeting_id: string; text: string };
 
 /** What the views and the background view say to one another through `plugin.broadcast`. */
 export type SyncMessage =
     | { type: "hello" }
     | { type: "command"; command_id: string; command: MeetingCommand }
     | { type: "refused"; command_id: string; message: string }
+    | { type: "done"; command_id: string }
     | { type: "state"; state: MeetingsState }
     | { type: "recording"; meeting_id: string; recording: MeetingRecording };
 
@@ -159,6 +163,8 @@ export class MeetingsSync {
                     return typeof raw["command_id"] === "string" && typeof raw["message"] === "string"
                         ? { type: "refused", command_id: raw["command_id"], message: raw["message"] }
                         : undefined;
+                case "done":
+                    return typeof raw["command_id"] === "string" ? { type: "done", command_id: raw["command_id"] } : undefined;
                 case "state":
                     return { type: "state", state: MeetingsSync.decode_state(raw["state"]) };
                 case "recording":

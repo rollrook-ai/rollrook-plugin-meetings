@@ -106,7 +106,7 @@ export class LiveView {
         const name = Secretary.display_name(state.settings);
         this.element.classList.toggle("is-in-call", record.phase === "in_call");
         LiveView.swap_text(this.phase, MeetingRecords.MAP_PHASE_TITLES[record.phase]);
-        this.service.textContent = record.link.platform_title;
+        this.service.textContent = MeetingRecords.where(record);
         this.title.textContent = record.title;
         Marks.fill_secretary(this.mark, Secretary.initials(state.settings), this.client.picture_url);
         this.listening.title = record.phase === "in_call" ? `${name} is listening` : MeetingRecords.MAP_PHASE_TITLES[record.phase];
@@ -120,7 +120,7 @@ export class LiveView {
                 this.check.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
             }
         }
-        this.check_text.textContent = `${record.link.platform_title} wants a person to finish a check before ${name} joins. Finish it in ${name}'s window, and ${name} carries on.`;
+        this.check_text.textContent = `${MeetingRecords.where(record)} wants a person to finish a check before ${name} joins. Finish it in ${name}'s window, and ${name} carries on.`;
         if (is_new) {
             this.participants.replaceChildren();
             this.map_chips.clear();
