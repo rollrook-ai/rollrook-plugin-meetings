@@ -1,3 +1,4 @@
+import { visibility } from "@rollrook-ai/sdk";
 import type { MeetingRecording } from "../meeting/live-speech.js";
 import type { MeetingPhase, MeetingRecord } from "../meeting/meeting-record.js";
 import { MeetingRecords } from "../meeting/meeting-record.js";
@@ -19,8 +20,8 @@ import { MeetingFormat } from "./meeting-format.js";
 export class LiveView {
     static readonly MARK_SIDE = 76;
     static readonly SOUND_LEVEL = 0.05;
-    /** How fast the shown level follows the heard one, per second. */
-    static readonly LEVEL_EASE = 9;
+    /** The steps the rings move in, so a level that barely changes leaves them still. */
+    static readonly LEVEL_STEP = 0.05;
     static readonly LIST_RINGS = [0, 1, 2];
     static readonly MAP_LEAVE_LABELS: Readonly<Record<MeetingPhase, string>> = {
         joining: "Stop Joining",
@@ -52,9 +53,8 @@ export class LiveView {
     private readonly leave_label = Dom.element("span");
     private readonly client: MeetingsClient;
     private record: MeetingRecord | undefined = undefined;
-    private shown_level = 0;
-    private last_frame = 0;
-    private frame: number | undefined = undefined;
+    /** The level the rings show, or undefined before they show one. */
+    private shown_level: number | undefined = undefined;
 
     /**
      * @param client - the meetings
@@ -88,6 +88,11 @@ export class LiveView {
         body.append(heading, this.listening, this.clock, this.check, this.speaker, this.participants, this.leave);
         this.element.append(body);
         client.listen_recording(() => this.render_recording());
+        visibility.on_change((is_shown: boolean) => {
+            if (is_shown) {
+                this.render_recording();
+            }
+        });
         setInterval(() => this.render_clock(), 1000);
     }
 
@@ -127,15 +132,11 @@ export class LiveView {
         }
         this.render_clock();
         this.render_recording();
-        this.start_motion();
     }
 
     /** Stop drawing while the view is not shown. */
     hide(): void {
-        if (this.frame !== undefined) {
-            cancelAnimationFrame(this.frame);
-            this.frame = undefined;
-        }
+        this.shown_level = undefined;
     }
 
     private static swap_text(element: HTMLElement, text: string): void {
@@ -162,7 +163,7 @@ export class LiveView {
 
     private render_recording(): void {
         const record = this.record;
-        if (record === undefined || !this.element.isConnected) {
+        if (record === undefined || !this.element.isConnected || !visibility.is_shown()) {
             return;
         }
         const recording = this.client.recording;
@@ -211,31 +212,21 @@ export class LiveView {
             chip.classList.toggle("is-speaking", set_speaking.has(name));
         }
         this.participants.hidden = this.map_chips.size === 0;
+        this.render_rings(is_in_call ? Math.min(1, LiveView.level(recording)) : 0);
     }
 
-    private start_motion(): void {
-        if (this.frame !== undefined) {
+    /** Spread the rings with how loud the meeting is; the stylesheet eases them there. */
+    private render_rings(level: number): void {
+        const stepped = Math.round(level / LiveView.LEVEL_STEP) * LiveView.LEVEL_STEP;
+        if (stepped === this.shown_level) {
             return;
         }
-        const step = (time: number): void => {
-            this.frame = undefined;
-            if (!this.element.isConnected || this.record === undefined) {
-                return;
-            }
-            const elapsed = this.last_frame === 0 ? 0 : Math.min(0.1, (time - this.last_frame) / 1000);
-            this.last_frame = time;
-            const level = this.record.phase === "in_call" ? Math.min(1, LiveView.level(this.client.recording)) : 0;
-            const is_still = Dom.is_reduced_motion();
-            this.shown_level += (level - this.shown_level) * Math.min(1, elapsed * LiveView.LEVEL_EASE);
-            const breath = is_still ? 0.5 : (Math.sin(time / 1000 * 1.3) + 1) / 2;
-            for (const [index, ring] of this.list_rings.entries()) {
-                const reach = 0.56 + 0.1 * index + (0.05 + 0.16 * index) * this.shown_level + 0.025 * breath;
-                ring.style.transform = `scale(${reach.toFixed(4)})`;
-                ring.style.opacity = ((0.5 + this.shown_level) / 1.5).toFixed(3);
-            }
-            this.mark.style.transform = `scale(${(1 + 0.04 * this.shown_level).toFixed(4)})`;
-            this.frame = requestAnimationFrame(step);
-        };
-        this.frame = requestAnimationFrame(step);
+        this.shown_level = stepped;
+        for (const [index, ring] of this.list_rings.entries()) {
+            const reach = 0.5725 + 0.1 * index + (0.05 + 0.16 * index) * stepped;
+            ring.style.transform = `scale(${reach.toFixed(4)})`;
+            ring.style.opacity = ((0.5 + stepped) / 1.5).toFixed(3);
+        }
+        this.mark.style.transform = `scale(${(1 + 0.04 * stepped).toFixed(4)})`;
     }
 }

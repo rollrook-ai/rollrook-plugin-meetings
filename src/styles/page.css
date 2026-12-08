@@ -491,12 +491,12 @@ button.setup-button {
     border-radius: 50%;
     background: color-mix(in srgb, var(--rr-accent) calc((6 - 1.6 * var(--ring)) * 1%), transparent);
     transform: scale(0.6);
-    will-change: transform, opacity;
+    transition: transform 260ms var(--ease-out), opacity 260ms var(--ease-out);
 }
 
 .listening-mark .secretary-mark {
     position: relative;
-    will-change: transform;
+    transition: transform 260ms var(--ease-out);
 }
 
 .live-clock {
