@@ -32,8 +32,8 @@ class ScreenshotRun {
 
     static LIVE_KEY = "meetings-demo-live";
 
-    /** The moment the demo is set at: the morning after its latest meeting. */
-    static DEMO_NOW = new Date("2026-12-01T08:53:00+08:00");
+    /** The moment the demo is set at: midday, after the morning's calendar meetings nobody sent the secretary to. */
+    static DEMO_NOW = new Date("2026-12-08T12:05:00+08:00");
 
     /**
      * @param browser - the headless browser
@@ -117,6 +117,13 @@ class ScreenshotRun {
         const home = await ScreenshotRun.open(browser, base_url, { scheme, view: "page.html", size: ScreenshotRun.PAGE_SIZE, is_live: false, ready: ".home-name:not(:empty)" });
         await ScreenshotRun.save(home, `page-home-${scheme}`);
         await home.context().close();
+
+        const unattended = await ScreenshotRun.open(browser, base_url, { scheme, view: "page.html", size: ScreenshotRun.PAGE_SIZE, is_live: false, ready: ".status-label.is-not-attended" });
+        await unattended.locator(".row-button", { hasText: "Simulator Sync" }).click();
+        await ScreenshotRun.until(unattended, ".detail-title");
+        await ScreenshotRun.settle(unattended);
+        await ScreenshotRun.save(unattended, `page-unattended-${scheme}`);
+        await unattended.context().close();
 
         const detail = await ScreenshotRun.open(browser, base_url, { scheme, view: "page.html", size: ScreenshotRun.DETAIL_SIZE, is_live: false, ready: ".row-button" });
         await detail.locator(".row-button", { hasText: "Design review" }).click();
