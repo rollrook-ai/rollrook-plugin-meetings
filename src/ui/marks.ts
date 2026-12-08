@@ -76,7 +76,7 @@ export class Marks {
     }
 
     /**
-     * @returns a dot that breathes while the secretary is in a meeting
+     * @returns a dot in a soft halo, marking the meeting the secretary is in
      */
     static live_pulse(): HTMLElement {
         const pulse = Dom.element("span", "live-pulse");
