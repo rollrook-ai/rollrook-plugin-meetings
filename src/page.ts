@@ -2,7 +2,7 @@ import "@rollrook-ai/sdk/theme.css";
 import "./styles/base.css";
 import "./styles/menu.css";
 import "./styles/page.css";
-import { Wire, events, theme, ui } from "@rollrook-ai/sdk";
+import { Wire, events, theme, ui, visibility } from "@rollrook-ai/sdk";
 import manifest from "../rollrook-plugin.json";
 import { MeetingsClient } from "./meetings-client.js";
 import { Dom } from "./ui/dom.js";
@@ -68,11 +68,7 @@ class MeetingsPage implements MeetingListHost {
                 this.select(undefined);
             }
         });
-        setInterval(() => {
-            if (document.visibilityState === "visible") {
-                this.render();
-            }
-        }, MeetingsPage.MINUTE_MS);
+        visibility.every(MeetingsPage.MINUTE_MS, () => this.render());
         await this.client.start();
     }
 
