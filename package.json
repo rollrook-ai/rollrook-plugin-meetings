@@ -14,10 +14,10 @@
     "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {
-    "@rollrook-ai/sdk": "file:../rollrook-sdk/packages/sdk"
+    "@rollrook-ai/sdk": "^0.11.0"
   },
   "devDependencies": {
-    "@rollrook-ai/plugin-cli": "file:../rollrook-sdk/packages/cli",
+    "@rollrook-ai/plugin-cli": "^0.11.0",
     "happy-dom": "^21.0.4",
     "playwright-core": "^1.65.2",
     "typescript": "^7.0.2",
